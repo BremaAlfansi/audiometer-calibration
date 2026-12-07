@@ -4,7 +4,10 @@ from core.constants import (
     REFERENCE_FREQUENCY,
     LEVEL_RESOLUTION_DB
 )
-from core.standards import CRITERIA, CONFORMITY_RULE, EQUIPMENT_FIELDS, CONDITION_FIELDS
+from core.standards import (
+    CRITERIA, CONFORMITY_RULE, EQUIPMENT_FIELDS, CONDITION_FIELDS, VERIFICATION_STATUSES,
+    STEP_RULE_SOURCES, STEP_LEVEL_RULE_NOTE
+)
 from reports.report_data import report_warnings
 
 DEVICE_LABELS = [
@@ -33,7 +36,7 @@ CALIBRATION_HEADER = [
 FREQUENCY_HEADER = [
     "Frequency (Hz)",
     "RETSPL (dB re 20 uPa, ISO 389-1:2017)",
-    "Max output (dB HL)",
+    "Max hearing level for the type (dB HL)",
     "Mic response correction (dB re 1 kHz)",
     "Total correction (dB) = Gain + Response"
 ]
@@ -50,6 +53,7 @@ RESULT_HEADER = [
     "Level limit (+/- dB)",
     "Level Status",
     "Step error (dB)",
+    "Step limit (+/- dB)",
     "Step Status",
     "Measured Frequency (Hz)",
     "Frequency Status",
@@ -77,6 +81,7 @@ def result_row(r):
         f"{r['level_limit_db']:g}",
         r["level_status"],
         "" if r.get("step_error_db") is None else f"{r['step_error_db']:+.1f}",
+        "" if r.get("step_limit_db") is None else f"{r['step_limit_db']:.1f}",
         r.get("step_status", ""),
         f"{r['measured_frequency']:.1f}",
         r["frequency_status"],
@@ -118,8 +123,20 @@ def report_rows(data):
     for key, label, unit, _ in CRITERIA:
         c = data["criteria"][key]
         rows.append([label, unit, number(c["limit"]), number(c["u"]), number(c["umax"])])
+    rows.append(["Level step limit rule", data["step_rule"],
+                 STEP_RULE_SOURCES[data["step_rule"]]])
+    if data["step_rule"] == "level":
+        rows.append(["Level step boundary rule", STEP_LEVEL_RULE_NOTE])
     rows.append(["Decision rule", CONFORMITY_RULE])
     rows.append(["Calibration (1 kHz)", f"corrected level equals calibrator level ({LEVEL_RESOLUTION_DB:g} dB resolution)"])
+    rows.append([])
+
+    rows.append(["TRACEABILITY OF VALUES"])
+    rows.append(["Value", "Source", "Verification status"])
+    for trace in data["traceability"].values():
+        rows.append([trace["label"], trace["source"], VERIFICATION_STATUSES.get(trace["status"], trace["status"])])
+    rows.append(["* = entered manually by the operator (e.g. from the audiometer manual), not covered by the "
+                 "source above"])
     rows.append([])
 
     rows.append([f"REFERENCE CALIBRATION ({REFERENCE_FREQUENCY} Hz, ACOUSTIC CALIBRATOR)"])
@@ -141,19 +158,25 @@ def report_rows(data):
 
     rows.append(["RETSPL AND CORRECTIONS PER FREQUENCY"])
     rows.append(FREQUENCY_HEADER)
+    manual = data["manual"]
+    not_required = f"Not required for {data['audiometer_type']}"
     for r in data["response"]:
+        f = r["frequency"]
+        max_hl = data["max_output"][f]
         rows.append([
-            r["frequency"],
-            f"{data['retspl'][r['frequency']]:.1f}",
-            f"{data['max_output'][r['frequency']]:.0f}",
+            f,
+            f"{data['retspl'][f]:.1f}" + ("*" if f in manual["retspl"] else ""),
+            not_required if max_hl is None else f"{max_hl:.0f}" + ("*" if f in manual["max_output"] else ""),
             f"{r['response_db']:+.2f}",
             "" if r["total_db"] is None else f"{r['total_db']:+.2f}"
         ])
     rows.append([])
 
     # Every planned point is listed per test; missing ones are left blank so gaps are visible.
+    # Frequencies the type does not require (and the audiometer lacks) say so instead.
     sections = [
-        ("MEASUREMENT RESULTS - OUTPUT LEVEL (70 dB HL or maximum output)", data["output_points"]),
+        ("MEASUREMENT RESULTS - OUTPUT LEVEL (70 dB HL or maximum output)",
+         sorted(data["output_points"] + [(f, None) for f in data["not_tested"]])),
         (f"MEASUREMENT RESULTS - HEARING LEVEL CONTROL LINEARITY ({data['linearity_frequency']} Hz, 5 dB steps)",
          data["linearity_points"]),
     ]
@@ -161,6 +184,9 @@ def report_rows(data):
         rows.append([title])
         rows.append(RESULT_HEADER)
         for f, level in points:
+            if level is None:
+                rows.append([f, not_required])
+                continue
             r = data["coverage"][(f, level)]
             rows.append([f, f"{level:.0f}"] + [""] * (len(RESULT_HEADER) - 4) + ["MISSING", ""]
                         if r is None else result_row(r))

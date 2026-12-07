@@ -274,18 +274,64 @@ ID = {
     "RETSPL (dB)": "RETSPL (dB)",
     "Max output (dB HL)": "Output maks. (dB HL)",
     "RETSPL: reference equivalent threshold sound pressure level (dB re 20 µPa) from "
-    "ISO 389-1:2017 for the earphone and coupler used.\n"
+    "ISO 389-1 for the earphone and coupler used.\n"
     "Expected level in the coupler = dial setting (dB HL) + RETSPL.\n"
-    "Max output: highest dial setting of the audiometer (dB HL), from its manual; "
+    "Max output: minimum maximum hearing level the audiometer type must reach (dB HL); "
+    "blank = not required for this type. Enter the value from the audiometer manual if needed; "
     "it caps the test levels.\n"
-    "Check every value against ISO 389-1:2017 and the manual; double-click to edit.":
+    "Italic values were entered manually. Double-click to edit; clear a max output to "
+    "return to the type preset.":
         "RETSPL: reference equivalent threshold sound pressure level (dB re 20 µPa) dari "
-        "ISO 389-1:2017 untuk earphone dan coupler yang dipakai.\n"
+        "ISO 389-1 untuk earphone dan coupler yang dipakai.\n"
         "Level yang diharapkan di coupler = setelan dial (dB HL) + RETSPL.\n"
-        "Output maks.: setelan dial tertinggi audiometer (dB HL), dari manualnya; "
-        "membatasi level uji.\n"
-        "Cocokkan setiap nilai dengan ISO 389-1:2017 dan manual alat; klik dua kali untuk mengubah.",
-    "Reset RETSPL and max output to preset": "Kembalikan RETSPL dan output maks. ke preset",
+        "Output maks.: hearing level maksimum minimum yang wajib dicapai tipe audiometer (dB HL); "
+        "kosong = tidak diwajibkan untuk tipe ini. Isi dari manual audiometer bila perlu; "
+        "nilai ini membatasi level uji.\n"
+        "Nilai bercetak miring diisi manual. Klik dua kali untuk mengubah; kosongkan output maks. "
+        "untuk kembali ke preset tipe.",
+    "RETSPL (dB re 20 µPa)": "RETSPL (dB re 20 µPa)",
+    "RETSPL and maximum hearing level": "RETSPL dan hearing level maksimum",
+    "Reset RETSPL to earphone preset": "Kembalikan RETSPL ke preset earphone",
+    "Reset max output to type preset": "Kembalikan output maks. ke preset tipe",
+    "Frequencies available on the audiometer (Hz)": "Frekuensi yang tersedia di audiometer (Hz)",
+    "Required frequencies of the selected type are always tested.\n"
+    "Tick other frequencies the audiometer provides to test them too; "
+    "unticked ones are reported as not required for this type.":
+        "Frekuensi wajib untuk tipe yang dipilih selalu diuji.\n"
+        "Centang frekuensi lain yang tersedia di audiometer agar ikut diuji; "
+        "yang tidak dicentang dilaporkan sebagai tidak diwajibkan untuk tipe ini.",
+    "Required for {type}": "Wajib untuk {type}",
+    "Not required for {type}": "Tidak diwajibkan untuk {type}",
+    "Maximum hearing level per audiometer type (dB HL)": "Hearing level maksimum per tipe audiometer (dB HL)",
+    "Level step limit rule": "Aturan batas langkah level",
+    "ANSI S3.6: min(0.3 × step, cap from the table above)": "ANSI S3.6: min(0.3 × langkah, cap dari tabel di atas)",
+    "ČMI OOP-C064 / OIML R 104: min(0.3 × step, 1.5 / 1.4 / 1.2 dB by level)":
+        "ČMI OOP-C064 / OIML R 104: min(0.3 × langkah, 1.5 / 1.4 / 1.2 dB menurut level)",
+    "Not yet verified directly against IEC 60645-1:2017 clause 8.4.3":
+        "Belum diverifikasi langsung ke IEC 60645-1:2017 Klausul 8.4.3",
+    "Acceptance limit here = cap of the ANSI S3.6 rule; the limit applied to each step is min(0.3 × step, cap).":
+        "Batas penerimaan di sini = cap aturan ANSI S3.6; batas yang dipakai per langkah adalah "
+        "min(0.3 × langkah, cap).",
+    "Traceability of values": "Ketertelusuran nilai",
+    "Source and verification status of each value; both are printed in the report. "
+    "Double-click a source to edit it.":
+        "Sumber dan status verifikasi tiap nilai; keduanya tercetak di laporan. "
+        "Klik dua kali sumber untuk mengubahnya.",
+    "Value": "Nilai",
+    "Source": "Sumber",
+    "Verification status": "Status verifikasi",
+    "Verified (original standard)": "Terverifikasi (standar asli)",
+    "Verified via secondary source": "Terverifikasi via sumber sekunder",
+    "Not verified": "Belum diverifikasi",
+    "Entered manually by the operator (e.g. from the audiometer manual)":
+        "Diisi manual oleh operator (mis. dari manual audiometer)",
+    "Acceptance limit: level 125–4000 Hz": "Batas penerimaan: level 125–4000 Hz",
+    "Acceptance limit: level 6000–8000 Hz": "Batas penerimaan: level 6000–8000 Hz",
+    "Acceptance limit: level step (linearity)": "Batas penerimaan: langkah level (linearitas)",
+    "Acceptance limit: frequency": "Batas penerimaan: frekuensi",
+    "Acceptance limit: total harmonic distortion": "Batas penerimaan: distorsi harmonik total",
+    "Umax": "Umax",
+    "Laboratory uncertainty U": "Ketidakpastian lab U",
     "Enter the maximum dial setting in dB HL between 20 and 130.":
         "Isi setelan dial maksimum dalam dB HL antara 20 dan 130.",
     "Level step (linearity)": "Langkah level (linearitas)",

@@ -22,7 +22,16 @@ from core.constants import (
     PASS,
     FAIL
 )
-from core.standards import CRITERIA, CONFORMITY_RULE
+from core.standards import (
+    CRITERIA, CONFORMITY_RULE, VERIFICATION_STATUSES, STEP_LEVEL_RULE_NOTE
+)
+
+# How the step limit was applied, printed with the acceptance limits.
+STEP_RULE_REPORT = {
+    "fixed": "ANSI S3.6 rule, limit = min(0.3 × step, {cap:g} dB) (5 dB step: ±{cap:g} dB at most).",
+    "level": "ČMI OOP-C064 / OIML R 104 rule, limit = min(0.3 × step, cap); cap 1.5 dB below 0 dB HL, "
+             "1.4 dB from 0 to below 45 dB HL, 1.2 dB from 45 dB HL.",
+}
 from reports.report_data import report_warnings
 
 PASS_BG = colors.HexColor("#d4f4dd")
@@ -39,6 +48,17 @@ DISCLAIMER = (
     "laboratory accredited to ISO/IEC 17025 for this scope, with a traceable sound calibrator and "
     "measuring chain."
 )
+
+
+# The built-in Helvetica font has no glyph for these; show an ASCII equivalent instead of a box.
+PDF_REPLACEMENTS = {"Č": "C", "≤": "<=", "≥": ">=", "−": "-"}
+
+
+def pdf_text(text):
+    """Escape for Paragraph markup and replace characters Helvetica cannot draw."""
+    for char, replacement in PDF_REPLACEMENTS.items():
+        text = text.replace(char, replacement)
+    return escape(text)
 
 
 def status_style(col, row, status):
@@ -88,21 +108,27 @@ def number(value, fmt="{:g}"):
     return "—" if value is None else fmt.format(value)
 
 
-def results_table(data, points, with_step, lookup=None):
-    """One row per (frequency, dial setting); planned points without a result read MISSING."""
+def results_table(data, points, with_step, lookup=None, not_required=""):
+    """One row per (frequency, dial setting); planned points without a result read MISSING.
+    A point with level None is a frequency the type does not require: one row with `not_required`."""
     lookup = lookup or data["coverage"]
     header = ["Freq\n(Hz)", "Dial\n(dB HL)", "Expected\n(dB SPL)", "Measured\n(dB SPL)", "Dev.\n(dB)", "Level"]
     if with_step:
-        header += ["Step\nerror (dB)", "Step"]
+        header += ["Step\nerror (dB)", "Step\nlimit (±dB)", "Step"]
     header += ["Measured\nfreq (Hz)", "Freq", "THD\n(%)", "THD", "Overall"]
     status_cols = {"level_status": 5}
-    offset = 2 if with_step else 0
+    offset = 3 if with_step else 0
     if with_step:
-        status_cols["step_status"] = 7
+        status_cols["step_status"] = 8
     status_cols.update({"frequency_status": 7 + offset, "thd_status": 9 + offset, "overall_status": 10 + offset})
 
     rows, style = [header], base_table_style()
     for i, (frequency, level) in enumerate(points, start=1):
+        if level is None:
+            rows.append([frequency, not_required] + [""] * (len(header) - 2))
+            style += [("SPAN", (1, i), (-1, i)), ("TEXTCOLOR", (1, i), (-1, i), MISSING_FG),
+                      ("BACKGROUND", (0, i), (-1, i), MISSING_BG)]
+            continue
         r = lookup.get((frequency, level))
         if r is None:
             rows.append([frequency, f"{level:.0f}"] + ["—"] * (len(header) - 3) + ["MISSING"])
@@ -111,7 +137,8 @@ def results_table(data, points, with_step, lookup=None):
         row = [frequency, f"{level:.0f}", f"{r['expected_spl_db']:.1f}", f"{r['calibrated_db']:.1f}",
                f"{r['level_deviation_db']:+.1f}", r["level_status"]]
         if with_step:
-            row += [number(r.get("step_error_db"), "{:+.1f}"), r.get("step_status", "—")]
+            row += [number(r.get("step_error_db"), "{:+.1f}"), number(r.get("step_limit_db"), "{:.1f}"),
+                    r.get("step_status", "—")]
         row += [f"{r['measured_frequency']:.1f}", r["frequency_status"], f"{r['thd']:.2f}",
                 r["thd_status"], r["overall_status"]]
         rows.append(row)
@@ -165,7 +192,7 @@ class PDFReport:
         ], [30 * mm, 58 * mm, 32 * mm, 60 * mm]))
         if info["notes"]:
             elements.append(Spacer(1, 3))
-            elements.append(Paragraph("<b>Notes:</b> " + escape(info["notes"]).replace("\n", "<br/>"), small))
+            elements.append(Paragraph("<b>Notes:</b> " + pdf_text(info["notes"]).replace("\n", "<br/>"), small))
 
         # 2. Standards and method
         elements.append(Paragraph("2. Standards and Method", h2))
@@ -209,8 +236,32 @@ class PDFReport:
         crit_table.setStyle(TableStyle(crit_style))
         criteria_block.append(crit_table)
         criteria_block.append(Spacer(1, 3))
+        criteria_block.append(Paragraph(
+            "<b>Level step limit:</b> " + pdf_text(STEP_RULE_REPORT[data["step_rule"]].format(
+                cap=data["criteria"]["step"]["limit"])), small))
+        if data["step_rule"] == "level":
+            criteria_block.append(Paragraph("<i>" + pdf_text(STEP_LEVEL_RULE_NOTE) + "</i>", small))
         criteria_block.append(Paragraph("<b>Decision rule:</b> " + escape(CONFORMITY_RULE), small))
         elements.append(KeepTogether(criteria_block))
+
+        # 4.1 Traceability: source and verification status of every value used
+        trace_rows = [["Value", "Source", "Verification status"]]
+        trace_style = base_table_style() + [("ALIGN", (0, 1), (1, -1), "LEFT")]
+        for i, (key, trace) in enumerate(data["traceability"].items(), start=1):
+            status = trace["status"]
+            trace_rows.append([Paragraph(pdf_text(trace["label"]), cell), Paragraph(pdf_text(trace["source"]), cell),
+                               Paragraph(pdf_text(VERIFICATION_STATUSES.get(status, status)), cell)])
+            if status == "original":
+                trace_style += status_style(2, i, PASS)
+            elif status == "none":
+                trace_style += status_style(2, i, FAIL)
+        trace_table = Table(trace_rows, colWidths=[48 * mm, 92 * mm, 40 * mm], repeatRows=1)
+        trace_table.setStyle(TableStyle(trace_style))
+        elements.append(KeepTogether([
+            Paragraph("4.1 Traceability of Values", h2), trace_table, Spacer(1, 2),
+            Paragraph("Values marked * in section 5 were entered manually by the operator "
+                      "(e.g. from the audiometer manual) and are not covered by the source above.", small)
+        ]))
 
         # 5. Reference calibration (1 kHz) + RETSPL / correction per frequency
         cal_block = [Paragraph(f"5. Reference Calibration ({REFERENCE_FREQUENCY} Hz) and Corrections", h2)]
@@ -233,8 +284,13 @@ class PDFReport:
         cal_block.append(Spacer(1, 4))
 
         freq_rows = [["Frequency (Hz)"] + [str(f) for f in IEC_FREQUENCIES]]
-        freq_rows.append(["RETSPL (dB re 20 µPa)"] + [f"{data['retspl'][f]:.1f}" for f in IEC_FREQUENCIES])
-        freq_rows.append(["Max output (dB HL)"] + [f"{data['max_output'][f]:.0f}" for f in IEC_FREQUENCIES])
+        manual = data["manual"]
+        freq_rows.append(["RETSPL (dB re 20 µPa)"] + [
+            f"{data['retspl'][f]:.1f}" + ("*" if f in manual["retspl"] else "") for f in IEC_FREQUENCIES])
+        freq_rows.append([f"Max HL, {data['audiometer_type']} (dB HL)"] + [
+            "n/r" if data["max_output"][f] is None
+            else f"{data['max_output'][f]:.0f}" + ("*" if f in manual["max_output"] else "")
+            for f in IEC_FREQUENCIES])
         freq_rows.append(["Mic response corr. (dB)"] + [
             "ref" if r["frequency"] == REFERENCE_FREQUENCY else f"{r['response_db']:+.2f}" for r in data["response"]
         ])
@@ -251,8 +307,9 @@ class PDFReport:
         cal_block.append(Paragraph(
             f"Gain correction = calibrator level - measured; the calibration passes when the corrected level equals the "
             f"calibrator level ({LEVEL_RESOLUTION_DB:g} dB resolution). Total correction = gain correction + microphone "
-            "response correction, added to every raw reading at that frequency. RETSPL values as entered by the "
-            "laboratory from ISO 389-1:2017 for the earphone and coupler stated.", small
+            "response correction, added to every raw reading at that frequency. RETSPL and maximum hearing "
+            f"level sources: see 4.1. * = entered manually; n/r = not required for {data['audiometer_type']}.",
+            small
         ))
         elements.append(KeepTogether(cal_block))
 
@@ -263,12 +320,15 @@ class PDFReport:
             "6.1 Output level and frequency accuracy (every frequency at 70 dB HL, or at the maximum "
             "output of the audiometer where that is lower)", small))
         elements.append(Spacer(1, 2))
-        elements.append(results_table(data, data["output_points"], with_step=False))
+        # Frequencies neither required for the type nor available: a row saying so, not MISSING.
+        output_rows = sorted(data["output_points"] + [(f, None) for f in data["not_tested"]])
+        elements.append(results_table(data, output_rows, with_step=False,
+                                      not_required=f"Not required for {data['audiometer_type']}"))
 
         elements.append(Spacer(1, 6))
         elements.append(Paragraph(
             f"6.2 Hearing level control linearity at {data['linearity_frequency']} Hz (5 dB steps; step error = "
-            "measured change between adjacent settings - 5 dB)", small))
+            "measured change between adjacent settings - 5 dB; step limit = min(0.3 × step, cap), see 4)", small))
         elements.append(Spacer(1, 2))
         elements.append(results_table(data, data["linearity_points"], with_step=True))
 
@@ -300,7 +360,7 @@ class PDFReport:
                             Paragraph(escape(statement), small)]
         if data["conformity_reasons"]:
             conformity_block.append(Paragraph(
-                "<br/>".join("• " + escape(reason) for reason in data["conformity_reasons"]), small))
+                "<br/>".join("• " + pdf_text(reason) for reason in data["conformity_reasons"]), small))
         conformity_block.append(Spacer(1, 3))
         conformity_block.append(Paragraph(
             f"Summary: {summary['measured']} of {summary['planned']} points measured, "
@@ -311,7 +371,7 @@ class PDFReport:
         if warnings:
             elements.append(Spacer(1, 6))
             elements.append(Paragraph(
-                "<b>Open items:</b><br/>" + "<br/>".join("• " + escape(w) for w in warnings),
+                "<b>Open items:</b><br/>" + "<br/>".join("• " + pdf_text(w) for w in warnings),
                 ParagraphStyle("warn", parent=small, textColor=colors.HexColor("#8a5a00"),
                                backColor=colors.HexColor("#fff4d6"), borderPadding=4)
             ))

@@ -43,29 +43,118 @@ CONFORMITY_RULE = (
 # The standard market audiometer: a diagnostic audiometer with TDH-39 earphones
 # (MX-41/AR cushion), measured on the IEC 60318-3 coupler.
 #
-# retspl: model-specific RETSPL, dB re 20 µPa, ISO 389-1. 125-1000 Hz were checked against a
-#   manufacturer's table citing ISO 389-1; the other frequencies are the widely published
-#   values and still need checking against ISO 389-1:2017.
-# max_output: typical maximum dial setting (dB HL) of such an audiometer with TDH-39. Set
-#   it from the audiometer's own manual; it caps the test levels.
+# retspl: model-specific RETSPL, dB re 20 µPa, ISO 389-1 (IEC 60318-3 coupler). 750 Hz is
+#   7.5 dB per ISO 389-1; 8.0 dB is the ANSI S3.6 value for the NBS 9-A coupler.
 TRANSDUCERS = {
     "TDH-39 / IEC 60318-3": {
         "coupler": "IEC 60318-3 acoustic coupler (6 cm³)",
-        "retspl": {125: 45.0, 250: 25.5, 500: 11.5, 750: 8.0, 1000: 7.0, 1500: 6.5,
+        "retspl": {125: 45.0, 250: 25.5, 500: 11.5, 750: 7.5, 1000: 7.0, 1500: 6.5,
                    2000: 9.0, 3000: 10.0, 4000: 9.5, 6000: 15.5, 8000: 13.0},
-        "max_output": {125: 70, 250: 90, 500: 110, 750: 120, 1000: 120, 1500: 120,
-                       2000: 120, 3000: 120, 4000: 120, 6000: 110, 8000: 100},
     },
     "Custom": {
         "coupler": "",
         "retspl": {f: 0.0 for f in IEC_FREQUENCIES},
-        "max_output": {f: 100 for f in IEC_FREQUENCIES},
     },
 }
 DEFAULT_TRANSDUCER = "TDH-39 / IEC 60318-3"
 
-AUDIOMETER_TYPES = ["Type 1", "Type 2", "Type 3", "Type 4"]
+# Minimum maximum hearing level (dB HL) an audiometer of each type must reach, air
+# conduction. None = frequency not required for that type (left blank, never 0).
+# Source: ČMI OOP-C064 (based on OIML R 104), per IEC 60645-1 edition 2001.
+AUDIOMETER_TYPE_MAX_HL = {
+    "Type 1": {125: 70, 250: 90, 500: 120, 750: 120, 1000: 120, 1500: 120,
+               2000: 120, 3000: 120, 4000: 120, 6000: 110, 8000: 100},
+    "Type 2": {125: 60, 250: 80, 500: 110, 750: None, 1000: 110, 1500: 110,
+               2000: 110, 3000: 110, 4000: 110, 6000: 100, 8000: 90},
+    "Type 3": {125: None, 250: 70, 500: 100, 750: None, 1000: 100, 1500: None,
+               2000: 100, 3000: 100, 4000: 100, 6000: 90, 8000: 80},
+    "Type 4": {125: None, 250: 70, 500: 70, 750: None, 1000: 70, 1500: None,
+               2000: 70, 3000: 70, 4000: 70, 6000: 70, 8000: None},
+}
+AUDIOMETER_TYPES = list(AUDIOMETER_TYPE_MAX_HL)
+DEFAULT_AUDIOMETER_TYPE = "Type 1"
+
+
+def required_frequencies(audiometer_type):
+    """Frequencies the type must provide (those with a maximum hearing level requirement)."""
+    preset = AUDIOMETER_TYPE_MAX_HL.get(audiometer_type, AUDIOMETER_TYPE_MAX_HL[DEFAULT_AUDIOMETER_TYPE])
+    return [f for f, level in preset.items() if level is not None]
+
+
 CALIBRATOR_CLASSES = ["LS", "1", "2"]  # IEC 60942:2017 classes
+
+# Hearing level control step (attenuator linearity): limit = min(0.3 × step size, cap).
+#   "fixed": one cap for every setting (ANSI S3.6 rule, default 1.0 dB).
+#   "level": cap by hearing level, ČMI OOP-C064 / OIML R 104: 1.5 dB (-10 to 0 dB HL),
+#            1.4 dB (0-45 dB HL), 1.2 dB (45 dB HL and above).
+# Not yet verified directly against IEC 60645-1:2017 clause 8.4.3.
+STEP_RULES = ["fixed", "level"]
+DEFAULT_STEP_RULE = "fixed"
+STEP_FRACTION = 0.3
+STEP_LEVEL_RULE_NOTE = (
+    "ČMI OOP-C064 does not define which setting of a step sets the cap, nor which band the "
+    "boundaries 0 and 45 dB HL belong to. Conservative interpretation used here: the cap of the "
+    "higher of the two settings applies (L < 0: 1.5 dB, 0 <= L < 45: 1.4 dB, L >= 45: 1.2 dB), "
+    "so 0 and 45 dB HL fall in the stricter band."
+)
+
+
+def step_cap_for_level(level_db):
+    """Level-dependent cap (ČMI OOP-C064 / OIML R 104); boundaries go to the stricter band."""
+    if level_db < 0:
+        return 1.5
+    if level_db < 45:
+        return 1.4
+    return 1.2
+
+
+def step_limit(step_db, rule=DEFAULT_STEP_RULE, cap_db=1.0, levels=()):
+    """± limit for the change between two adjacent hearing level settings.
+
+    `levels` are the two dial settings of the step (in any order, the step may go up or
+    down); with the "level" rule the cap of the higher setting applies, as that is the
+    strictest of the two.
+    """
+    if rule == "level":
+        cap_db = step_cap_for_level(max(levels))
+    return min(STEP_FRACTION * abs(step_db), cap_db)
+
+
+# Traceability of every value in the Standard tab: (key, label, default source, default status).
+# Status: "original" = verified against the original standard text, "secondary" = verified
+# via a secondary source, "none" = not verified.
+VERIFICATION_STATUSES = {
+    "original": "Verified (original standard)",
+    "secondary": "Verified via secondary source",
+    "none": "Not verified",
+}
+
+UNVERIFIED_LIMIT_SOURCE = "Commonly published audiometer specification (not checked against IEC 60645-1:2017)"
+
+TRACE_ITEMS = [
+    ("retspl", "RETSPL (dB re 20 µPa)",
+     "ISO 389-1 (verified via Interacoustics AD226 manual and FORCE Technology table)", "secondary"),
+    ("max_output", "Maximum hearing level per audiometer type (dB HL)",
+     "Minimum hearing level per type table, ČMI OOP-C064 (based on OIML R 104), per IEC 60645-1 "
+     "edition 2001", "secondary"),
+    ("level_low", "Acceptance limit: level 125–4000 Hz", UNVERIFIED_LIMIT_SOURCE, "none"),
+    ("level_high", "Acceptance limit: level 6000–8000 Hz", UNVERIFIED_LIMIT_SOURCE, "none"),
+    ("step", "Acceptance limit: level step (linearity)", None, "none"),  # source follows the rule
+    ("frequency", "Acceptance limit: frequency", UNVERIFIED_LIMIT_SOURCE, "none"),
+    ("thd", "Acceptance limit: total harmonic distortion", UNVERIFIED_LIMIT_SOURCE, "none"),
+    ("umax", "Umax", "Entered by the laboratory from IEC 60645-1:2017 Table 7", "none"),
+    ("u", "Laboratory uncertainty U", "Laboratory uncertainty budget", "none"),
+]
+
+STEP_RULE_SOURCES = {
+    "fixed": "ANSI S3.6: min(0.3 × step size, cap); default cap 1.0 dB. "
+             "Not yet verified directly against IEC 60645-1:2017 clause 8.4.3",
+    "level": "ČMI OOP-C064 / OIML R 104: min(0.3 × step size, 1.5 / 1.4 / 1.2 dB by hearing level). "
+             "Boundary rule is our conservative interpretation. "
+             "Not yet verified directly against IEC 60645-1:2017 clause 8.4.3",
+}
+
+MANUAL_ENTRY_NOTE = "Entered manually by the operator (e.g. from the audiometer manual)"
 
 # Acceptance limits and uncertainty, one row per checked quantity.
 # limit = acceptance limit (±), u = laboratory expanded uncertainty (k = 2),
@@ -73,7 +162,8 @@ CALIBRATOR_CLASSES = ["LS", "1", "2"]  # IEC 60942:2017 classes
 CRITERIA = [
     ("level_low", "Level 125–4000 Hz", "dB", 3.0),
     ("level_high", "Level 6000–8000 Hz", "dB", 5.0),
-    # Hearing level control: measured change between adjacent 5 dB settings vs. the dial change.
+    # Hearing level control step: the limit column holds the cap of the "fixed" step rule;
+    # the applied limit per step is min(0.3 × step, cap), see step_limit().
     ("step", "Level step (linearity)", "dB", 1.0),
     ("frequency", "Frequency", "%", 1.0),
     ("thd", "Total harmonic distortion", "%", 2.5),

@@ -9,7 +9,11 @@ from core.constants import (
     PASS,
     FAIL
 )
-from core.standards import CRITERIA, TRANSDUCERS, DEFAULT_TRANSDUCER, criterion_for_level
+from core.standards import (
+    CRITERIA, TRANSDUCERS, DEFAULT_TRANSDUCER, AUDIOMETER_TYPE_MAX_HL, DEFAULT_AUDIOMETER_TYPE,
+    STEP_RULES, DEFAULT_STEP_RULE, STEP_RULE_SOURCES, TRACE_ITEMS,
+    criterion_for_level, required_frequencies, step_limit
+)
 from database.db import CalibrationDatabase
 
 
@@ -32,6 +36,26 @@ class CalibrationEngine:
 
     def __init__(self, database=None):
         self.database = database or CalibrationDatabase()
+        self.migrate_max_output()
+
+    # Maximum output used to come from the earphone preset and was stored for every frequency.
+    # Those stored copies would now hide the audiometer type preset (e.g. 500 Hz 110 -> 120 dB HL
+    # for Type 1), so drop them, keeping only values a user had changed (flagged as manual).
+    OLD_TDH39_MAX_OUTPUT = {125: 70, 250: 90, 500: 110, 750: 120, 1000: 120, 1500: 120,
+                            2000: 120, 3000: 120, 4000: 120, 6000: 110, 8000: 100}
+
+    def migrate_max_output(self):
+        if self.database.get_setting("manual.max_output") is not None:
+            return
+        stored = self.database.get_settings("max_output.")
+        manual = set()
+        for key, value in stored.items():
+            frequency = int(key.split(".")[1])
+            if float(value) == self.OLD_TDH39_MAX_OUTPUT.get(frequency):
+                self.database.set_setting(key, None)
+            else:
+                manual.add(frequency)
+        self.set_manual("max_output", manual)
 
     # Step 2: calibration
     #   Gain at 1 kHz from the calibrator, plus a per-frequency microphone
@@ -104,6 +128,24 @@ class CalibrationEngine:
     def set_criterion(self, key, field, value):
         self.database.set_setting(f"criterion.{key}.{field}", value)
 
+    def get_step_rule(self):
+        rule = self.database.get_setting("step_rule")
+        return rule if rule in STEP_RULES else DEFAULT_STEP_RULE
+
+    def set_step_rule(self, rule):
+        self.database.set_setting("step_rule", rule)
+
+    # Values entered by hand instead of coming from a preset are flagged per frequency, so the
+    # report can mark them: they are not covered by the preset's source.
+
+    def get_manual(self, table):
+        text = self.database.get_setting(f"manual.{table}") or ""
+        return {int(f) for f in text.split(",") if f}
+
+    def set_manual(self, table, frequencies):
+        # "," marks "none": an empty value would delete the setting (and re-run the migration).
+        self.database.set_setting(f"manual.{table}", ",".join(str(f) for f in sorted(frequencies)) or ",")
+
     def transducer_preset(self):
         name = self.database.get_device_info()["transducer"] or DEFAULT_TRANSDUCER
         return TRANSDUCERS.get(name, TRANSDUCERS[DEFAULT_TRANSDUCER])
@@ -117,24 +159,87 @@ class CalibrationEngine:
     def set_retspl(self, values):
         self.database.set_retspl(values)
 
-    def get_max_output(self):
-        """Maximum dial setting per frequency (dB HL), from the audiometer manual; caps the test plan."""
-        max_output = dict(self.transducer_preset()["max_output"])
-        for key, value in self.database.get_settings("max_output.").items():
-            frequency = int(key.split(".")[1])
-            if frequency in max_output:
-                max_output[frequency] = float(value)
-        return max_output
-
-    def set_max_output(self, frequency, value):
-        self.database.set_setting(f"max_output.{frequency}", value)
+    def edit_retspl(self, frequency, value):
+        retspl = self.get_retspl()
+        retspl[frequency] = value
+        self.set_retspl(retspl)
+        self.set_manual("retspl", self.get_manual("retspl") | {frequency})
 
     def apply_transducer_preset(self, name):
         preset = TRANSDUCERS[name]
         self.database.save_device_info({"transducer": name, "coupler": preset["coupler"]})
         self.database.set_retspl(preset["retspl"])
-        for frequency, value in preset["max_output"].items():
-            self.set_max_output(frequency, value)
+        self.set_manual("retspl", set())
+
+    # Audiometer type: maximum hearing level requirement and available frequencies
+
+    def get_audiometer_type(self):
+        name = self.database.get_device_info()["audiometer_type"]
+        return name if name in AUDIOMETER_TYPE_MAX_HL else DEFAULT_AUDIOMETER_TYPE
+
+    def required_frequencies(self):
+        return required_frequencies(self.get_audiometer_type())
+
+    def get_max_output(self):
+        """Maximum hearing level per frequency (dB HL): the type preset, overridden by values
+        entered from the audiometer manual. None = not required and not entered."""
+        max_output = dict(AUDIOMETER_TYPE_MAX_HL[self.get_audiometer_type()])
+        for key, value in self.database.get_settings("max_output.").items():
+            frequency = int(key.split(".")[1])
+            if frequency in max_output:
+                max_output[frequency] = float(value)
+        return {f: None if v is None else float(v) for f, v in max_output.items()}
+
+    def set_max_output(self, frequency, value):
+        """Store a value (None removes it, falling back to the type preset)."""
+        self.database.set_setting(f"max_output.{frequency}", value)
+
+    def edit_max_output(self, frequency, value):
+        self.set_max_output(frequency, value)
+        manual = self.get_manual("max_output")
+        self.set_manual("max_output", manual | {frequency} if value is not None else manual - {frequency})
+
+    def get_available_frequencies(self):
+        """Frequencies the audiometer under test provides; required ones are always included."""
+        stored = self.database.get_setting("available_frequencies")
+        available = set(self.required_frequencies())
+        if stored:
+            available |= {int(f) for f in stored.split(",") if f}
+        return [f for f in IEC_FREQUENCIES if f in available]
+
+    def set_available_frequencies(self, frequencies):
+        self.database.set_setting("available_frequencies", ",".join(str(f) for f in sorted(frequencies)))
+
+    def apply_audiometer_type(self, name):
+        """Select a type: its maximum hearing levels and required frequencies become the defaults."""
+        self.database.save_device_info({"audiometer_type": name})
+        for frequency in IEC_FREQUENCIES:
+            self.set_max_output(frequency, None)
+        self.set_manual("max_output", set())
+        self.set_available_frequencies(required_frequencies(name))
+
+    def not_tested_frequencies(self):
+        """Frequencies neither required for the type nor available on the audiometer."""
+        available = set(self.get_available_frequencies())
+        return [f for f in IEC_FREQUENCIES if f not in available]
+
+    # Traceability: source and verification status of every value in the Standard tab
+
+    def get_traceability(self):
+        rule = self.get_step_rule()
+        stored = self.database.get_settings("trace.")
+        trace = {}
+        for key, label, source, status in TRACE_ITEMS:
+            default_source = STEP_RULE_SOURCES[rule] if key == "step" else source
+            trace[key] = {
+                "label": label,
+                "source": stored.get(f"trace.{key}.source") or default_source,
+                "status": stored.get(f"trace.{key}.status") or status,
+            }
+        return trace
+
+    def set_trace(self, key, field, value):
+        self.database.set_setting(f"trace.{key}.{field}", value)
 
     # Test plan (see core/constants.py)
 
@@ -143,19 +248,25 @@ class CalibrationEngine:
         return int(level // LINEARITY_STEP_DB) * LINEARITY_STEP_DB
 
     def output_test_level(self, frequency, max_output=None):
+        """70 dB HL, or the maximum hearing level when that is lower. A frequency without a
+        maximum requirement (not required for the type, none entered) is tested at 70 dB HL."""
         max_output = max_output or self.get_max_output()
+        if max_output[frequency] is None:
+            return float(OUTPUT_TEST_LEVEL_DB)
         return float(min(OUTPUT_TEST_LEVEL_DB, self.round_down_to_step(max_output[frequency])))
 
     def linearity_levels(self, max_output=None):
         max_output = max_output or self.get_max_output()
-        top = self.round_down_to_step(max_output[LINEARITY_FREQUENCY])
+        top = max_output[LINEARITY_FREQUENCY]  # 1 kHz is required for every type
+        top = self.round_down_to_step(top if top is not None else OUTPUT_TEST_LEVEL_DB)
         return [float(level) for level in range(LINEARITY_START_DB, top + 1, LINEARITY_STEP_DB)]
 
     def test_plan(self):
-        """Ordered planned points: [(frequency, level_db, tests)], tests ⊆ {"output", "linearity"}."""
+        """Ordered planned points: [(frequency, level_db, tests)], tests ⊆ {"output", "linearity"}.
+        Only frequencies the audiometer provides (required ones always) are planned."""
         max_output = self.get_max_output()
         points = {}
-        for f in IEC_FREQUENCIES:
+        for f in self.get_available_frequencies():
             points.setdefault((f, self.output_test_level(f, max_output)), set()).add("output")
         for level in self.linearity_levels(max_output):
             points.setdefault((LINEARITY_FREQUENCY, level), set()).add("linearity")
@@ -221,17 +332,20 @@ class CalibrationEngine:
     def delete_result(self, frequency, level_db):
         self.database.delete_verification_result(frequency, level_db)
 
-    def judge_linearity(self, results, criteria):
+    def judge_linearity(self, results, criteria, rule=None):
         """Hearing level control at 1 kHz: each measured change between adjacent dial
-        settings must match the dial change within the step limit."""
-        limit = criteria["step"]["limit"]
+        settings must match the dial change within min(0.3 × step, cap), see step_limit()."""
+        rule = rule or self.get_step_rule()
+        cap = criteria["step"]["limit"]
         steps = sorted((r for r in results if r["frequency"] == LINEARITY_FREQUENCY),
                        key=lambda r: r["level_db"])
         for lower, upper in zip(steps, steps[1:]):
-            if upper["level_db"] - lower["level_db"] != LINEARITY_STEP_DB:
+            dial_step = upper["level_db"] - lower["level_db"]
+            if dial_step != LINEARITY_STEP_DB:
                 continue  # a setting in between is missing: no adjacent step to compare
             measured_step = upper["calibrated_db"] - lower["calibrated_db"]
-            error = round((measured_step - LINEARITY_STEP_DB) / LEVEL_RESOLUTION_DB) * LEVEL_RESOLUTION_DB
+            error = round((measured_step - dial_step) / LEVEL_RESOLUTION_DB) * LEVEL_RESOLUTION_DB
+            limit = step_limit(dial_step, rule, cap, (lower["level_db"], upper["level_db"]))
             upper["step_error_db"] = error
             upper["step_limit_db"] = limit
             upper["step_status"] = PASS if abs(error) <= limit + 1e-9 else FAIL

@@ -52,6 +52,13 @@ def collect_report_data(engine):
         "output_points": [(f, level) for f, level, tests in engine.test_plan() if "output" in tests],
         "linearity_points": [(f, level) for f, level, tests in engine.test_plan() if "linearity" in tests],
         "linearity_frequency": LINEARITY_FREQUENCY,
+        "audiometer_type": engine.get_audiometer_type(),
+        # Not required for the type and not available on the audiometer: reported as such,
+        # not as missing or failed.
+        "not_tested": engine.not_tested_frequencies(),
+        "step_rule": engine.get_step_rule(),
+        "traceability": engine.get_traceability(),
+        "manual": {"retspl": engine.get_manual("retspl"), "max_output": engine.get_manual("max_output")},
     }
 
 
