@@ -3,10 +3,18 @@ import numpy as np
 from scipy.signal import windows
 from scipy.fft import rfft, rfftfreq
 
-from core.constants import MIN_TONE_FREQUENCY_HZ, IEC_FREQUENCIES
+from core.constants import MIN_TONE_FREQUENCY_HZ
 
-# The audiometric test frequencies are exactly the standard octave-band centres.
-OCTAVE_BAND_CENTRES = IEC_FREQUENCIES
+# Standard octave-band centres covering the audiometric range (ISO 266).
+OCTAVE_BAND_CENTRES = [125, 250, 500, 1000, 2000, 4000, 8000]
+
+
+def octave_band_of(frequency):
+    """Centre of the octave band (fc/sqrt(2) .. fc*sqrt(2)) that contains `frequency`."""
+    for centre in OCTAVE_BAND_CENTRES:
+        if centre / np.sqrt(2) <= frequency < centre * np.sqrt(2):
+            return centre
+    return None
 
 
 class SignalAnalyzer:

@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.calibration_engine import CalibrationEngine
-from core.constants import IEC_FREQUENCIES, TEST_LEVELS_DB
+from core.constants import IEC_FREQUENCIES
 from ui.i18n import tr
 from ui.style import s
 from ui.style import (
@@ -87,12 +87,12 @@ class MeasurementPage(QWidget):
         for f in IEC_FREQUENCIES:
             self.frequency_combo.addItem(f"{f} Hz", f)
         self.frequency_combo.setCurrentIndex(IEC_FREQUENCIES.index(1000))
-        self.frequency_combo.currentIndexChanged.connect(self.on_point_changed)
+        self.frequency_combo.currentIndexChanged.connect(self.on_frequency_changed)
 
+        # Only the planned dial settings for the chosen frequency (see the test plan).
         self.level_combo = QComboBox()
-        for level in TEST_LEVELS_DB:
-            self.level_combo.addItem(f"{level} dB HL", float(level))
         self.level_combo.currentIndexChanged.connect(self.on_point_changed)
+        self.fill_levels()
 
         self.save_button = QPushButton(tr("Save Result"))
         self.save_button.setObjectName("primary")
@@ -147,6 +147,7 @@ class MeasurementPage(QWidget):
             tr("Measured freq (Hz)"),
             tr("Measured level (dB SPL)"),
             tr("Deviation (dB)"),
+            tr("Step error (dB)"),
             "THD (%)",
             tr("Overall")
         ]
@@ -187,6 +188,28 @@ class MeasurementPage(QWidget):
         level_index = self.level_combo.findData(float(level_db))
         if level_index >= 0:
             self.level_combo.setCurrentIndex(level_index)
+
+    def fill_levels(self):
+        """Planned dial settings for the selected frequency, with the test each belongs to."""
+        frequency = self.frequency_combo.currentData()
+        previous = self.level_combo.currentData()
+        tests = {level: kinds for f, level, kinds in self.engine.test_plan() if f == frequency}
+
+        self.level_combo.blockSignals(True)
+        self.level_combo.clear()
+        for level, kinds in sorted(tests.items()):
+            names = " + ".join(tr("Output level") if k == "output" else tr("Linearity") for k in sorted(kinds,
+                                                                                                    reverse=True))
+            self.level_combo.addItem(f"{level:.0f} dB HL  ·  {names}", level)
+        index = self.level_combo.findData(previous)
+        if index < 0:
+            index = self.level_combo.findData(self.engine.output_test_level(frequency))
+        self.level_combo.setCurrentIndex(max(index, 0))
+        self.level_combo.blockSignals(False)
+
+    def on_frequency_changed(self):
+        self.fill_levels()
+        self.on_point_changed()
 
     def on_point_changed(self):
         self.update_correction_info()
@@ -358,6 +381,8 @@ class MeasurementPage(QWidget):
                 status_value_item(r["measured_frequency"], f"{r['measured_frequency']:.1f}", r["frequency_status"]),
                 status_value_item(r["calibrated_db"], f"{r['calibrated_db']:.1f}", r["level_status"]),
                 status_value_item(r["level_deviation_db"], f"{r['level_deviation_db']:+.1f}", r["level_status"]),
+                status_value_item(r["step_error_db"], f"{r['step_error_db']:+.1f}", r["step_status"])
+                if "step_status" in r else status_item(None, "—"),
                 status_value_item(r["thd"], f"{r['thd']:.2f}", r["thd_status"]),
                 status_item(r["overall_status"])
             ]

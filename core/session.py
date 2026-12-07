@@ -10,7 +10,8 @@ from datetime import datetime
 
 SESSION_EXTENSION = ".audical"
 SESSION_FORMAT = "AudiCalPro session"
-# 2: adds RETSPL and acceptance limits / uncertainties (IEC 60645-1:2017, ISO 389-1:2017).
+# 2: adds RETSPL, maximum output and acceptance limits / uncertainties (IEC 60645-1:2017,
+#    ISO 389-1:2017).
 SESSION_VERSION = 2
 
 
@@ -35,6 +36,7 @@ def save_session(path, engine):
         "reference_point": engine.get_reference_point(),
         "response_corrections": {str(f): c for f, c in engine.get_response_corrections().items()},
         "retspl": {str(f): v for f, v in engine.get_retspl().items()},
+        "max_output": {str(f): v for f, v in engine.get_max_output().items()},
         "criteria": engine.get_criteria(),
         # Only the measured data: ids are internal and statuses are re-judged on load.
         "results": [{k: v for k, v in r.items() if k in RESULT_FIELDS} for r in engine.get_results()],
@@ -73,6 +75,8 @@ def load_session(path, engine):
     # Version 1 files have no RETSPL / criteria: the current settings stay in place.
     if "retspl" in data:
         engine.set_retspl({int(f): float(v) for f, v in data["retspl"].items()})
+    for frequency, value in data.get("max_output", {}).items():
+        engine.set_max_output(int(frequency), float(value))
     for key, values in data.get("criteria", {}).items():
         for field, value in values.items():
             engine.set_criterion(key, field, value)

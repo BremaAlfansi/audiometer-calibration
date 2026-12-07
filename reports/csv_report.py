@@ -1,8 +1,6 @@
 import csv
 
 from core.constants import (
-    IEC_FREQUENCIES,
-    TEST_LEVELS_DB,
     REFERENCE_FREQUENCY,
     LEVEL_RESOLUTION_DB
 )
@@ -35,6 +33,7 @@ CALIBRATION_HEADER = [
 FREQUENCY_HEADER = [
     "Frequency (Hz)",
     "RETSPL (dB re 20 uPa, ISO 389-1:2017)",
+    "Max output (dB HL)",
     "Mic response correction (dB re 1 kHz)",
     "Total correction (dB) = Gain + Response"
 ]
@@ -50,6 +49,8 @@ RESULT_HEADER = [
     "Deviation (dB)",
     "Level limit (+/- dB)",
     "Level Status",
+    "Step error (dB)",
+    "Step Status",
     "Measured Frequency (Hz)",
     "Frequency Status",
     "THD (%)",
@@ -61,6 +62,29 @@ RESULT_HEADER = [
 
 def number(value):
     return "" if value is None else f"{value:g}"
+
+
+def result_row(r):
+    return [
+        r["frequency"],
+        f"{r['level_db']:.0f}",
+        f"{r['retspl_db']:.1f}",
+        f"{r['expected_spl_db']:.1f}",
+        f"{r['measured_db']:.2f}",
+        f"{r['gain_correction_db']:+.2f}",
+        f"{r['calibrated_db']:.2f}",
+        f"{r['level_deviation_db']:+.1f}",
+        f"{r['level_limit_db']:g}",
+        r["level_status"],
+        "" if r.get("step_error_db") is None else f"{r['step_error_db']:+.1f}",
+        r.get("step_status", ""),
+        f"{r['measured_frequency']:.1f}",
+        r["frequency_status"],
+        f"{r['thd']:.2f}",
+        r["thd_status"],
+        r["overall_status"],
+        r["timestamp"]
+    ]
 
 
 def report_rows(data):
@@ -121,39 +145,26 @@ def report_rows(data):
         rows.append([
             r["frequency"],
             f"{data['retspl'][r['frequency']]:.1f}",
+            f"{data['max_output'][r['frequency']]:.0f}",
             f"{r['response_db']:+.2f}",
             "" if r["total_db"] is None else f"{r['total_db']:+.2f}"
         ])
     rows.append([])
 
-    # Every planned point is listed; missing ones are left blank so gaps are visible.
-    rows.append(["MEASUREMENT RESULTS"])
-    rows.append(RESULT_HEADER)
-    for f in IEC_FREQUENCIES:
-        for level in TEST_LEVELS_DB:
-            r = data["coverage"][(f, float(level))]
-            if r is None:
-                rows.append([f, level] + [""] * 12 + ["MISSING", ""])
-                continue
-            rows.append([
-                r["frequency"],
-                f"{r['level_db']:.0f}",
-                f"{r['retspl_db']:.1f}",
-                f"{r['expected_spl_db']:.1f}",
-                f"{r['measured_db']:.2f}",
-                f"{r['gain_correction_db']:+.2f}",
-                f"{r['calibrated_db']:.2f}",
-                f"{r['level_deviation_db']:+.1f}",
-                f"{r['level_limit_db']:g}",
-                r["level_status"],
-                f"{r['measured_frequency']:.1f}",
-                r["frequency_status"],
-                f"{r['thd']:.2f}",
-                r["thd_status"],
-                r["overall_status"],
-                r["timestamp"]
-            ])
-    rows.append([])
+    # Every planned point is listed per test; missing ones are left blank so gaps are visible.
+    sections = [
+        ("MEASUREMENT RESULTS - OUTPUT LEVEL (70 dB HL or maximum output)", data["output_points"]),
+        (f"MEASUREMENT RESULTS - HEARING LEVEL CONTROL LINEARITY ({data['linearity_frequency']} Hz, 5 dB steps)",
+         data["linearity_points"]),
+    ]
+    for title, points in sections:
+        rows.append([title])
+        rows.append(RESULT_HEADER)
+        for f, level in points:
+            r = data["coverage"][(f, level)]
+            rows.append([f, f"{level:.0f}"] + [""] * (len(RESULT_HEADER) - 4) + ["MISSING", ""]
+                        if r is None else result_row(r))
+        rows.append([])
 
     summary = data["summary"]
     rows.append(["SUMMARY"])

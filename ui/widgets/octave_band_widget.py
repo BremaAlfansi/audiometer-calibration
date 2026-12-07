@@ -1,7 +1,7 @@
 import pyqtgraph as pg
 from PyQt6.QtCore import Qt
 
-from core.signal_analysis import OCTAVE_BAND_CENTRES
+from core.signal_analysis import OCTAVE_BAND_CENTRES, octave_band_of
 from ui.style import s, READING_FG, INPUT_BORDER
 
 BAR_COLOR = "#2f5f5b"
@@ -68,7 +68,8 @@ class OctaveBandWidget(pg.PlotWidget):
 
     def set_target(self, frequency):
         """Frame the band of the test frequency; None hides the frame."""
-        self.target_index = OCTAVE_BAND_CENTRES.index(frequency) if frequency in OCTAVE_BAND_CENTRES else None
+        band = None if frequency is None else octave_band_of(frequency)  # 750 Hz -> 1 kHz band
+        self.target_index = None if band is None else OCTAVE_BAND_CENTRES.index(band)
         if self.target_index is not None:
             self.target_frame.setOpts(x=[self.target_index])
         self.target_frame.setVisible(self.target_index is not None)

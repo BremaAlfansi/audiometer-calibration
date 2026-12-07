@@ -14,12 +14,14 @@ from PyQt6.QtWidgets import (
 )
 
 from core.calibration_engine import CalibrationEngine
-from core.constants import IEC_FREQUENCIES, TEST_LEVELS_DB
+from PyQt6.QtCore import Qt
 from reports.report_data import collect_report_data, report_warnings, report_file_name
 from reports.pdf_report import PDFReport
 from reports.csv_report import export_csv, export_xlsx
 from ui.i18n import tr
-from ui.style import banner, status_item, style_status_label, setup_table, info_icon, section_title
+from ui.style import (
+    banner, status_item, style_status_label, setup_table, info_icon, section_title, fit_table_height
+)
 from ui.result_dialog import ResultDetailDialog
 
 
@@ -65,22 +67,32 @@ class ReportPage(QWidget):
         grid_header = QHBoxLayout()
         grid_header.addWidget(section_title(tr("Data completeness")))
         grid_header.addWidget(info_icon(tr(
-            "Each cell is one test point (frequency × level).\n"
+            "Each cell is one planned test point.\n"
             "— = not measured yet. Double-click a cell to see details, retake or delete it."
         )))
         grid_header.addStretch(1)
         root.addLayout(grid_header)
 
-        self.grid = QTableWidget(len(IEC_FREQUENCIES), len(TEST_LEVELS_DB))
-        self.grid.setVerticalHeaderLabels([f"{f} Hz" for f in IEC_FREQUENCIES])
-        self.grid.setHorizontalHeaderLabels([f"{l} dB HL" for l in TEST_LEVELS_DB])
-        self.grid.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.grid.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.grid.verticalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        self.grid.cellDoubleClicked.connect(self.open_cell)
-        setup_table(self.grid)
-        root.addWidget(self.grid, 1)
+        # One row per test: output level at every frequency, linearity at 1 kHz per dial setting.
+        self.point_tables = {}
+        for test, title in [("output", tr("Output level (70 dB HL or maximum output)")),
+                            ("linearity", tr("Hearing level control linearity at 1 kHz"))]:
+            label = QLabel(title)
+            label.setObjectName("caption")
+            root.addWidget(label)
+            table = QTableWidget(1, 0)
+            table.verticalHeader().setVisible(False)
+            table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+            table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+            table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+            table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            table.cellDoubleClicked.connect(lambda _, col, t=test: self.open_point(*self.points[t][col]))
+            setup_table(table)
+            root.addWidget(table)
+            self.point_tables[test] = table
+        self.points = {"output": [], "linearity": []}
+        root.addStretch(1)
 
         buttons = QHBoxLayout()
         pdf_button = QPushButton(tr("Export PDF"))
@@ -147,20 +159,35 @@ class ReportPage(QWidget):
             banner(self.warning_banner, "ok", tr("Data complete. Ready to export."))
 
         coverage = data["coverage"]
-        for row, f in enumerate(IEC_FREQUENCIES):
-            for col, level in enumerate(TEST_LEVELS_DB):
-                result = coverage[(f, float(level))]
+        self.points = {"output": data["output_points"], "linearity": data["linearity_points"]}
+        for test, points in self.points.items():
+            table = self.point_tables[test]
+            table.setColumnCount(len(points))
+            # Output: one column per frequency. Linearity: one column per dial setting at 1 kHz.
+            table.setHorizontalHeaderLabels([
+                f"{f} Hz" if test == "output" else f"{level:.0f}" for f, level in points
+            ])
+            for col, (f, level) in enumerate(points):
+                result = coverage[(f, level)]
                 if result is None:
-                    self.grid.setItem(row, col, status_item(None, "—"))
+                    item = status_item(None, "—")
+                    item.setToolTip(f"{f} Hz · {level:.0f} dB HL")
                 else:
-                    item = status_item(result["overall_status"])
-                    item.setToolTip(f"{result['calibrated_db']:.1f} dB SPL ({result['level_deviation_db']:+.1f} dB)")
-                    self.grid.setItem(row, col, item)
+                    status = result["overall_status"]
+                    # Linearity has many narrow columns: a mark instead of the word.
+                    item = status_item(status, None if test == "output" else ("✓" if status == "PASS" else "✗"))
+                    item.setToolTip(f"{f} Hz · {level:.0f} dB HL → {result['calibrated_db']:.1f} dB SPL "
+                                    f"({result['level_deviation_db']:+.1f} dB)")
+                table.setItem(0, col, item)
+            fit_table_height(table)
 
-    def open_cell(self, row, col):
-        frequency = IEC_FREQUENCIES[row]
-        level_db = float(TEST_LEVELS_DB[col])
-        result = self.engine.coverage()[(frequency, level_db)]
+    def showEvent(self, event):
+        super().showEvent(event)
+        for table in self.point_tables.values():
+            fit_table_height(table)
+
+    def open_point(self, frequency, level_db):
+        result = self.engine.coverage().get((frequency, level_db))
 
         if result is None:
             answer = QMessageBox.question(

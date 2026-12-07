@@ -40,18 +40,26 @@ CONFORMITY_RULE = (
     "not exceed the maximum permitted uncertainty specified in this standard. (IEC 60645-1:2017)"
 )
 
-# Model-specific RETSPL, dB re 20 µPa, for the TDH-39 earphone (MX-41/AR cushion) on the
-# IEC 60318-3 coupler, ISO 389-1. 125-1000 Hz were checked against a manufacturer's
-# published table citing ISO 389-1; 2000-8000 Hz are the widely published values and
-# still need checking against ISO 389-1:2017.
+# The standard market audiometer: a diagnostic audiometer with TDH-39 earphones
+# (MX-41/AR cushion), measured on the IEC 60318-3 coupler.
+#
+# retspl: model-specific RETSPL, dB re 20 µPa, ISO 389-1. 125-1000 Hz were checked against a
+#   manufacturer's table citing ISO 389-1; the other frequencies are the widely published
+#   values and still need checking against ISO 389-1:2017.
+# max_output: typical maximum dial setting (dB HL) of such an audiometer with TDH-39. Set
+#   it from the audiometer's own manual; it caps the test levels.
 TRANSDUCERS = {
     "TDH-39 / IEC 60318-3": {
         "coupler": "IEC 60318-3 acoustic coupler (6 cm³)",
-        "retspl": {125: 45.0, 250: 25.5, 500: 11.5, 1000: 7.0, 2000: 9.0, 4000: 9.5, 8000: 13.0},
+        "retspl": {125: 45.0, 250: 25.5, 500: 11.5, 750: 8.0, 1000: 7.0, 1500: 6.5,
+                   2000: 9.0, 3000: 10.0, 4000: 9.5, 6000: 15.5, 8000: 13.0},
+        "max_output": {125: 70, 250: 90, 500: 110, 750: 120, 1000: 120, 1500: 120,
+                       2000: 120, 3000: 120, 4000: 120, 6000: 110, 8000: 100},
     },
     "Custom": {
         "coupler": "",
         "retspl": {f: 0.0 for f in IEC_FREQUENCIES},
+        "max_output": {f: 100 for f in IEC_FREQUENCIES},
     },
 }
 DEFAULT_TRANSDUCER = "TDH-39 / IEC 60318-3"
@@ -65,6 +73,8 @@ CALIBRATOR_CLASSES = ["LS", "1", "2"]  # IEC 60942:2017 classes
 CRITERIA = [
     ("level_low", "Level 125–4000 Hz", "dB", 3.0),
     ("level_high", "Level 6000–8000 Hz", "dB", 5.0),
+    # Hearing level control: measured change between adjacent 5 dB settings vs. the dial change.
+    ("step", "Level step (linearity)", "dB", 1.0),
     ("frequency", "Frequency", "%", 1.0),
     ("thd", "Total harmonic distortion", "%", 2.5),
 ]

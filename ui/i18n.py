@@ -209,10 +209,12 @@ ID = {
     "Measured": "Terukur",
     "Missing": "Kosong",
     "Data completeness": "Kelengkapan data",
-    "Each cell is one test point (frequency × level).\n"
+    "Each cell is one planned test point.\n"
     "— = not measured yet. Double-click a cell to see details, retake or delete it.":
-        "Tiap sel adalah satu titik uji (frekuensi × level).\n"
+        "Tiap sel adalah satu titik uji yang direncanakan.\n"
         "— = belum diukur. Klik dua kali sel untuk melihat detail, mengukur ulang, atau menghapus.",
+    "Output level (70 dB HL or maximum output)": "Level output (70 dB HL atau output maksimum)",
+    "Hearing level control linearity at 1 kHz": "Linearitas pengatur hearing level di 1 kHz",
     "Data complete. Ready to export.": "Data lengkap. Siap diekspor.",
     "Export PDF": "Ekspor PDF",
     "Export CSV": "Ekspor CSV",
@@ -268,14 +270,29 @@ ID = {
     "Audiometer type (IEC 60645-1)": "Tipe audiometer (IEC 60645-1)",
     "Earphone / RETSPL preset": "Earphone / preset RETSPL",
     "Coupler / ear simulator": "Coupler / ear simulator",
-    "RETSPL (dB re 20 µPa)": "RETSPL (dB re 20 µPa)",
-    "Reference equivalent threshold sound pressure level from ISO 389-1:2017 for the "
-    "earphone and coupler used.\nExpected level in the coupler = dial setting (dB HL) + RETSPL.\n"
-    "Check every value against your copy of ISO 389-1:2017; double-click to edit.":
-        "Reference equivalent threshold sound pressure level dari ISO 389-1:2017 untuk "
-        "earphone dan coupler yang dipakai.\nLevel yang diharapkan di coupler = setelan dial (dB HL) + RETSPL.\n"
-        "Cocokkan setiap nilai dengan salinan ISO 389-1:2017 Anda; klik dua kali untuk mengubah.",
-    "Reset RETSPL to preset": "Kembalikan RETSPL ke preset",
+    "Per frequency (Hz)": "Per frekuensi (Hz)",
+    "RETSPL (dB)": "RETSPL (dB)",
+    "Max output (dB HL)": "Output maks. (dB HL)",
+    "RETSPL: reference equivalent threshold sound pressure level (dB re 20 µPa) from "
+    "ISO 389-1:2017 for the earphone and coupler used.\n"
+    "Expected level in the coupler = dial setting (dB HL) + RETSPL.\n"
+    "Max output: highest dial setting of the audiometer (dB HL), from its manual; "
+    "it caps the test levels.\n"
+    "Check every value against ISO 389-1:2017 and the manual; double-click to edit.":
+        "RETSPL: reference equivalent threshold sound pressure level (dB re 20 µPa) dari "
+        "ISO 389-1:2017 untuk earphone dan coupler yang dipakai.\n"
+        "Level yang diharapkan di coupler = setelan dial (dB HL) + RETSPL.\n"
+        "Output maks.: setelan dial tertinggi audiometer (dB HL), dari manualnya; "
+        "membatasi level uji.\n"
+        "Cocokkan setiap nilai dengan ISO 389-1:2017 dan manual alat; klik dua kali untuk mengubah.",
+    "Reset RETSPL and max output to preset": "Kembalikan RETSPL dan output maks. ke preset",
+    "Enter the maximum dial setting in dB HL between 20 and 130.":
+        "Isi setelan dial maksimum dalam dB HL antara 20 dan 130.",
+    "Level step (linearity)": "Langkah level (linearitas)",
+    "Level step": "Langkah level",
+    "Step error (dB)": "Galat langkah (dB)",
+    "Output level": "Level output",
+    "Linearity": "Linearitas",
     "Enter a RETSPL in dB between −20 and 80.": "Isi RETSPL dalam dB antara −20 dan 80.",
     "Reference equipment (traceability)": "Peralatan referensi (ketertelusuran)",
     "Sound calibrator (model)": "Kalibrator akustik (model)",
@@ -317,7 +334,6 @@ ID = {
     "NOT DEMONSTRATED": "BELUM TERBUKTI",
 
     # Report warnings
-    "all levels": "semua level",
     "Device information incomplete: {fields}": "Informasi alat belum lengkap: {fields}",
     "Not calibrated: no 1 kHz calibrator measurement": "Belum dikalibrasi: belum ada pengukuran kalibrator 1 kHz",
     "{missing} of {planned} test points not measured — {list}":

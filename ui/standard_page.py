@@ -116,18 +116,21 @@ class StandardPage(QWidget):
         transducer_layout.addLayout(form)
 
         retspl_header = QHBoxLayout()
-        retspl_header.addWidget(QLabel(tr("RETSPL (dB re 20 µPa)")))
+        retspl_header.addWidget(QLabel(tr("Per frequency (Hz)")))
         retspl_header.addWidget(info_icon(tr(
-            "Reference equivalent threshold sound pressure level from ISO 389-1:2017 for the "
-            "earphone and coupler used.\nExpected level in the coupler = dial setting (dB HL) + RETSPL.\n"
-            "Check every value against your copy of ISO 389-1:2017; double-click to edit."
+            "RETSPL: reference equivalent threshold sound pressure level (dB re 20 µPa) from "
+            "ISO 389-1:2017 for the earphone and coupler used.\n"
+            "Expected level in the coupler = dial setting (dB HL) + RETSPL.\n"
+            "Max output: highest dial setting of the audiometer (dB HL), from its manual; "
+            "it caps the test levels.\n"
+            "Check every value against ISO 389-1:2017 and the manual; double-click to edit."
         )))
         retspl_header.addStretch(1)
         transducer_layout.addLayout(retspl_header)
 
-        self.retspl_table = QTableWidget(1, len(IEC_FREQUENCIES))
+        self.retspl_table = QTableWidget(2, len(IEC_FREQUENCIES))
         self.retspl_table.setHorizontalHeaderLabels([f"{f}" for f in IEC_FREQUENCIES])
-        self.retspl_table.verticalHeader().setVisible(False)
+        self.retspl_table.setVerticalHeaderLabels([tr("RETSPL (dB)"), tr("Max output (dB HL)")])
         self.retspl_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.retspl_table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.retspl_table.itemChanged.connect(self.on_retspl_edited)
@@ -209,7 +212,7 @@ class StandardPage(QWidget):
         right.addStretch(1)
 
         reset_row = QHBoxLayout()
-        reset_button = QPushButton(tr("Reset RETSPL to preset"))
+        reset_button = QPushButton(tr("Reset RETSPL and max output to preset"))
         reset_button.clicked.connect(lambda: self.on_transducer_chosen(self.transducer_combo.currentIndex()))
         reset_row.addWidget(reset_button)
         reset_row.addStretch(1)
@@ -291,21 +294,32 @@ class StandardPage(QWidget):
 
     def fill_retspl(self):
         retspl = self.engine.get_retspl()
+        max_output = self.engine.get_max_output()
         for col, f in enumerate(IEC_FREQUENCIES):
             self.retspl_table.setItem(0, col, editable_item(f"{retspl[f]:.1f}"))
+            self.retspl_table.setItem(1, col, editable_item(f"{max_output[f]:.0f}"))
         fit_table_height(self.retspl_table)
 
     def on_retspl_edited(self, item):
         if self.filling:
             return
+        frequency = IEC_FREQUENCIES[item.column()]
         value = self.parse(item.text())
-        if value is None or not -20 <= value <= 80:
-            QMessageBox.warning(self, tr("Invalid value"), tr("Enter a RETSPL in dB between −20 and 80."))
+        if item.row() == 0:
+            if value is None or not -20 <= value <= 80:
+                QMessageBox.warning(self, tr("Invalid value"), tr("Enter a RETSPL in dB between −20 and 80."))
+            else:
+                retspl = self.engine.get_retspl()
+                retspl[frequency] = value
+                self.engine.set_retspl(retspl)
+                self.settings_changed.emit()
         else:
-            retspl = self.engine.get_retspl()
-            retspl[IEC_FREQUENCIES[item.column()]] = value
-            self.engine.set_retspl(retspl)
-            self.settings_changed.emit()
+            if value is None or not 20 <= value <= 130:
+                QMessageBox.warning(self, tr("Invalid value"),
+                                    tr("Enter the maximum dial setting in dB HL between 20 and 130."))
+            else:
+                self.engine.set_max_output(frequency, value)
+                self.settings_changed.emit()
         self.filling = True
         self.fill_retspl()
         self.filling = False

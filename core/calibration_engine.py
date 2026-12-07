@@ -1,8 +1,11 @@
 from core.constants import (
     IEC_FREQUENCIES,
-    TEST_LEVELS_DB,
     REFERENCE_FREQUENCY,
     LEVEL_RESOLUTION_DB,
+    OUTPUT_TEST_LEVEL_DB,
+    LINEARITY_FREQUENCY,
+    LINEARITY_START_DB,
+    LINEARITY_STEP_DB,
     PASS,
     FAIL
 )
@@ -26,7 +29,6 @@ def gain_correction(measured_db, reference_db):
 
 class CalibrationEngine:
     IEC_FREQUENCIES = IEC_FREQUENCIES
-    TEST_LEVELS_DB = TEST_LEVELS_DB
 
     def __init__(self, database=None):
         self.database = database or CalibrationDatabase()
@@ -102,20 +104,65 @@ class CalibrationEngine:
     def set_criterion(self, key, field, value):
         self.database.set_setting(f"criterion.{key}.{field}", value)
 
-    def get_retspl(self):
-        """RETSPL per frequency (dB re 20 µPa); the selected transducer's preset until edited."""
-        stored = self.database.get_retspl()
-        if stored:
-            return {f: float(stored.get(f, 0.0)) for f in IEC_FREQUENCIES}
+    def transducer_preset(self):
         name = self.database.get_device_info()["transducer"] or DEFAULT_TRANSDUCER
-        return dict(TRANSDUCERS.get(name, TRANSDUCERS[DEFAULT_TRANSDUCER])["retspl"])
+        return TRANSDUCERS.get(name, TRANSDUCERS[DEFAULT_TRANSDUCER])
+
+    def get_retspl(self):
+        """RETSPL per frequency (dB re 20 µPa): the transducer preset, overridden by edited values."""
+        retspl = {f: float(v) for f, v in self.transducer_preset()["retspl"].items()}
+        retspl.update({f: float(v) for f, v in self.database.get_retspl().items() if f in retspl})
+        return retspl
 
     def set_retspl(self, values):
         self.database.set_retspl(values)
 
+    def get_max_output(self):
+        """Maximum dial setting per frequency (dB HL), from the audiometer manual; caps the test plan."""
+        max_output = dict(self.transducer_preset()["max_output"])
+        for key, value in self.database.get_settings("max_output.").items():
+            frequency = int(key.split(".")[1])
+            if frequency in max_output:
+                max_output[frequency] = float(value)
+        return max_output
+
+    def set_max_output(self, frequency, value):
+        self.database.set_setting(f"max_output.{frequency}", value)
+
     def apply_transducer_preset(self, name):
-        self.database.save_device_info({"transducer": name, "coupler": TRANSDUCERS[name]["coupler"]})
-        self.database.set_retspl(TRANSDUCERS[name]["retspl"])
+        preset = TRANSDUCERS[name]
+        self.database.save_device_info({"transducer": name, "coupler": preset["coupler"]})
+        self.database.set_retspl(preset["retspl"])
+        for frequency, value in preset["max_output"].items():
+            self.set_max_output(frequency, value)
+
+    # Test plan (see core/constants.py)
+
+    @staticmethod
+    def round_down_to_step(level):
+        return int(level // LINEARITY_STEP_DB) * LINEARITY_STEP_DB
+
+    def output_test_level(self, frequency, max_output=None):
+        max_output = max_output or self.get_max_output()
+        return float(min(OUTPUT_TEST_LEVEL_DB, self.round_down_to_step(max_output[frequency])))
+
+    def linearity_levels(self, max_output=None):
+        max_output = max_output or self.get_max_output()
+        top = self.round_down_to_step(max_output[LINEARITY_FREQUENCY])
+        return [float(level) for level in range(LINEARITY_START_DB, top + 1, LINEARITY_STEP_DB)]
+
+    def test_plan(self):
+        """Ordered planned points: [(frequency, level_db, tests)], tests ⊆ {"output", "linearity"}."""
+        max_output = self.get_max_output()
+        points = {}
+        for f in IEC_FREQUENCIES:
+            points.setdefault((f, self.output_test_level(f, max_output)), set()).add("output")
+        for level in self.linearity_levels(max_output):
+            points.setdefault((LINEARITY_FREQUENCY, level), set()).add("linearity")
+        return [(f, level, tests) for (f, level), tests in sorted(points.items())]
+
+    def planned_levels(self, frequency):
+        return [level for f, level, _ in self.test_plan() if f == frequency]
 
     # Step 3: verification (per-parameter pass/fail, IEC 60645-1:2017 acceptance limits)
 
@@ -174,39 +221,53 @@ class CalibrationEngine:
     def delete_result(self, frequency, level_db):
         self.database.delete_verification_result(frequency, level_db)
 
+    def judge_linearity(self, results, criteria):
+        """Hearing level control at 1 kHz: each measured change between adjacent dial
+        settings must match the dial change within the step limit."""
+        limit = criteria["step"]["limit"]
+        steps = sorted((r for r in results if r["frequency"] == LINEARITY_FREQUENCY),
+                       key=lambda r: r["level_db"])
+        for lower, upper in zip(steps, steps[1:]):
+            if upper["level_db"] - lower["level_db"] != LINEARITY_STEP_DB:
+                continue  # a setting in between is missing: no adjacent step to compare
+            measured_step = upper["calibrated_db"] - lower["calibrated_db"]
+            error = round((measured_step - LINEARITY_STEP_DB) / LEVEL_RESOLUTION_DB) * LEVEL_RESOLUTION_DB
+            upper["step_error_db"] = error
+            upper["step_limit_db"] = limit
+            upper["step_status"] = PASS if abs(error) <= limit + 1e-9 else FAIL
+            if upper["step_status"] == FAIL:
+                upper["overall_status"] = FAIL
+
     def get_results(self):
         # Judged on read, so statuses always match the limits and RETSPL printed in the report.
         criteria, retspl = self.get_criteria(), self.get_retspl()
-        return [self.judge(r, criteria, retspl) for r in self.database.get_verification_results()]
+        results = [self.judge(r, criteria, retspl) for r in self.database.get_verification_results()]
+        self.judge_linearity(results, criteria)
+        return results
 
     def coverage(self):
-        """Map every planned (frequency, level) pair to its result, or None."""
-        grid = {
-            (f, float(l)): None
-            for f in IEC_FREQUENCIES
-            for l in TEST_LEVELS_DB
-        }
-        for r in self.get_results():
-            grid[(r["frequency"], float(r["level_db"]))] = r
-        return grid
+        """Map every planned (frequency, level) pair to its result, or None (plan order)."""
+        measured = {(r["frequency"], float(r["level_db"])): r for r in self.get_results()}
+        return {(f, level): measured.get((f, level)) for f, level, _ in self.test_plan()}
 
     def missing_points(self):
         return [key for key, r in self.coverage().items() if r is None]
 
     def summary(self):
-        results = self.get_results()
-        passed = sum(1 for r in results if r["overall_status"] == PASS)
-        planned = len(IEC_FREQUENCIES) * len(TEST_LEVELS_DB)
-        missing = len(self.missing_points())
-        failed = len(results) - passed
+        """Counts over the planned points; extra points outside the plan are listed but not counted."""
+        coverage = self.coverage()
+        measured = [r for r in coverage.values() if r is not None]
+        passed = sum(1 for r in measured if r["overall_status"] == PASS)
+        failed = len(measured) - passed
+        missing = len(coverage) - len(measured)
 
         return {
-            "planned": planned,
-            "measured": len(results),
+            "planned": len(coverage),
+            "measured": len(measured),
             "passed": passed,
             "failed": failed,
             "missing": missing,
-            "overall": PASS if failed == 0 and missing == 0 and results else FAIL
+            "overall": PASS if failed == 0 and missing == 0 and measured else FAIL
         }
 
     def clear_all(self):

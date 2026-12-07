@@ -18,7 +18,6 @@ from core.constants import (
     REFERENCE_FREQUENCY,
     ORG_NAME,
     IEC_FREQUENCIES,
-    TEST_LEVELS_DB,
     LEVEL_RESOLUTION_DB,
     PASS,
     FAIL
@@ -87,6 +86,40 @@ def label_table(rows, widths):
 
 def number(value, fmt="{:g}"):
     return "—" if value is None else fmt.format(value)
+
+
+def results_table(data, points, with_step, lookup=None):
+    """One row per (frequency, dial setting); planned points without a result read MISSING."""
+    lookup = lookup or data["coverage"]
+    header = ["Freq\n(Hz)", "Dial\n(dB HL)", "Expected\n(dB SPL)", "Measured\n(dB SPL)", "Dev.\n(dB)", "Level"]
+    if with_step:
+        header += ["Step\nerror (dB)", "Step"]
+    header += ["Measured\nfreq (Hz)", "Freq", "THD\n(%)", "THD", "Overall"]
+    status_cols = {"level_status": 5}
+    offset = 2 if with_step else 0
+    if with_step:
+        status_cols["step_status"] = 7
+    status_cols.update({"frequency_status": 7 + offset, "thd_status": 9 + offset, "overall_status": 10 + offset})
+
+    rows, style = [header], base_table_style()
+    for i, (frequency, level) in enumerate(points, start=1):
+        r = lookup.get((frequency, level))
+        if r is None:
+            rows.append([frequency, f"{level:.0f}"] + ["—"] * (len(header) - 3) + ["MISSING"])
+            style += status_style(len(header) - 1, i, None)
+            continue
+        row = [frequency, f"{level:.0f}", f"{r['expected_spl_db']:.1f}", f"{r['calibrated_db']:.1f}",
+               f"{r['level_deviation_db']:+.1f}", r["level_status"]]
+        if with_step:
+            row += [number(r.get("step_error_db"), "{:+.1f}"), r.get("step_status", "—")]
+        row += [f"{r['measured_frequency']:.1f}", r["frequency_status"], f"{r['thd']:.2f}",
+                r["thd_status"], r["overall_status"]]
+        rows.append(row)
+        for key, col in status_cols.items():
+            style += status_style(col, i, r.get(key))
+    table = Table(rows, repeatRows=1)
+    table.setStyle(TableStyle(style))
+    return table
 
 
 class PDFReport:
@@ -201,14 +234,16 @@ class PDFReport:
 
         freq_rows = [["Frequency (Hz)"] + [str(f) for f in IEC_FREQUENCIES]]
         freq_rows.append(["RETSPL (dB re 20 µPa)"] + [f"{data['retspl'][f]:.1f}" for f in IEC_FREQUENCIES])
+        freq_rows.append(["Max output (dB HL)"] + [f"{data['max_output'][f]:.0f}" for f in IEC_FREQUENCIES])
         freq_rows.append(["Mic response corr. (dB)"] + [
             "ref" if r["frequency"] == REFERENCE_FREQUENCY else f"{r['response_db']:+.2f}" for r in data["response"]
         ])
         freq_rows.append(["Total correction (dB)"] + [
-            "—" if r["total_db"] is None else f"{r['total_db']:+.2f}" for r in data["response"]
+            "—" if r["total_db"] is None else f"{r['total_db']:+.1f}" for r in data["response"]
         ])
-        freq_table = Table(freq_rows, colWidths=[40 * mm] + [20 * mm] * len(IEC_FREQUENCIES))
+        freq_table = Table(freq_rows, colWidths=[37 * mm] + [13 * mm] * len(IEC_FREQUENCIES))
         freq_table.setStyle(TableStyle(base_table_style() + [
+            ("FONTSIZE", (0, 0), (-1, -1), 7),
             ("FONTNAME", (0, 1), (0, -1), "Helvetica-Bold"), ("ALIGN", (0, 1), (0, -1), "LEFT")
         ]))
         cal_block.append(freq_table)
@@ -221,46 +256,30 @@ class PDFReport:
         ))
         elements.append(KeepTogether(cal_block))
 
-        # 6. Results
+        # 6. Results, one table per test; planned points without a result show as MISSING
         elements.append(Paragraph("6. Measurement Results", h2))
-        result_rows = [[
-            "Freq\n(Hz)", "Dial\n(dB HL)", "Expected\n(dB SPL)", "Measured\n(dB SPL)", "Dev.\n(dB)", "Level",
-            "Measured\nfreq (Hz)", "Freq", "THD\n(%)", "THD", "Overall"
-        ]]
-        result_style = base_table_style()
-        results = sorted(data["results"], key=lambda r: (r["frequency"], r["level_db"]))
-        for i, r in enumerate(results, start=1):
-            result_rows.append([
-                r["frequency"], f"{r['level_db']:.0f}", f"{r['expected_spl_db']:.1f}", f"{r['calibrated_db']:.1f}",
-                f"{r['level_deviation_db']:+.1f}", r["level_status"],
-                f"{r['measured_frequency']:.1f}", r["frequency_status"],
-                f"{r['thd']:.2f}", r["thd_status"], r["overall_status"]
-            ])
-            for col, key in [(5, "level_status"), (7, "frequency_status"), (9, "thd_status"), (10, "overall_status")]:
-                result_style += status_style(col, i, r[key])
-        if not results:
-            result_rows.append(["No measurement results"] + [""] * 10)
-            result_style.append(("SPAN", (0, 1), (-1, 1)))
-        result_table = Table(result_rows, repeatRows=1)
-        result_table.setStyle(TableStyle(result_style))
-        elements.append(result_table)
+        planned = set(data["coverage"])
+        elements.append(Paragraph(
+            "6.1 Output level and frequency accuracy (every frequency at 70 dB HL, or at the maximum "
+            "output of the audiometer where that is lower)", small))
+        elements.append(Spacer(1, 2))
+        elements.append(results_table(data, data["output_points"], with_step=False))
 
-        # Completeness grid
-        grid_block = [Paragraph("Data Completeness (Frequency × Dial Setting)", h2)]
-        grid_rows = [["Frequency"] + [f"{l} dB HL" for l in TEST_LEVELS_DB]]
-        grid_style = base_table_style()
-        for i, f in enumerate(IEC_FREQUENCIES, start=1):
-            row = [f"{f} Hz"]
-            for j, level in enumerate(TEST_LEVELS_DB, start=1):
-                r = data["coverage"][(f, float(level))]
-                status = None if r is None else r["overall_status"]
-                row.append(status or "MISSING")
-                grid_style += status_style(j, i, status)
-            grid_rows.append(row)
-        grid_table = Table(grid_rows)
-        grid_table.setStyle(TableStyle(grid_style))
-        grid_block.append(grid_table)
-        elements.append(KeepTogether(grid_block))
+        elements.append(Spacer(1, 6))
+        elements.append(Paragraph(
+            f"6.2 Hearing level control linearity at {data['linearity_frequency']} Hz (5 dB steps; step error = "
+            "measured change between adjacent settings - 5 dB)", small))
+        elements.append(Spacer(1, 2))
+        elements.append(results_table(data, data["linearity_points"], with_step=True))
+
+        extra = [r for r in data["results"] if (r["frequency"], float(r["level_db"])) not in planned]
+        if extra:
+            elements.append(Spacer(1, 6))
+            elements.append(Paragraph("6.3 Additional points (outside the test plan, not counted in the verdict)", small))
+            elements.append(Spacer(1, 2))
+            elements.append(results_table(
+                data, sorted((r["frequency"], float(r["level_db"])) for r in extra), with_step=False,
+                lookup={(r["frequency"], float(r["level_db"])): r for r in extra}))
 
         # 7. Statement of conformity
         statement = {

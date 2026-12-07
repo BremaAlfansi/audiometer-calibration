@@ -45,12 +45,19 @@ def parameter_rows(result):
             f"≤ {result['thd_limit_pct']:g} %",
             result["thd_status"]
         )
-    ]
+    ] + ([(
+        # Linearity points: change from the 5 dB lower setting vs. the 5 dB dial change.
+        tr("Level step"),
+        "5.0 dB",
+        f"{5 + result['step_error_db']:.1f} dB ({result['step_error_db']:+.1f})",
+        f"± {result['step_limit_db']:g} dB",
+        result["step_status"]
+    )] if "step_status" in result else [])
 
 
-def make_parameter_table():
+def make_parameter_table(rows=3):
     columns = [tr("Parameter"), tr("Target"), tr("Result"), tr("Criterion"), tr("Status")]
-    table = QTableWidget(3, len(columns))
+    table = QTableWidget(rows, len(columns))
     table.setHorizontalHeaderLabels(columns)
     table.verticalHeader().setVisible(False)
     table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -60,9 +67,9 @@ def make_parameter_table():
     table.horizontalHeader().setFixedHeight(row_height)
     table.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
     setup_table(table)
-    for r in range(3):
+    for r in range(rows):
         table.setRowHeight(r, row_height)
-    table.setFixedHeight(row_height * 4 + 4)
+    table.setFixedHeight(row_height * (rows + 1) + 4)
     return table
 
 
@@ -108,7 +115,7 @@ class ResultDetailDialog(QDialog):
         header.addWidget(overall)
         root.addLayout(header)
 
-        table = make_parameter_table()
+        table = make_parameter_table(4 if "step_status" in result else 3)
         fill_parameter_table(table, result)
         root.addWidget(table)
 

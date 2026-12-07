@@ -130,6 +130,7 @@ class MainWindow(QMainWindow):
 
         # Limits / RETSPL change how saved results are judged.
         self.standard_page.settings_changed.connect(self.measurement_page.refresh_table)
+        self.standard_page.settings_changed.connect(self.measurement_page.fill_levels)  # max output caps the plan
         self.standard_page.settings_changed.connect(self.measurement_page.update_preview)
         self.standard_page.settings_changed.connect(self.on_data_changed)
 

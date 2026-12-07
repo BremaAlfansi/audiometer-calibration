@@ -1,7 +1,7 @@
 import re
 from datetime import date, datetime
 
-from core.constants import IEC_FREQUENCIES, TEST_LEVELS_DB
+from core.constants import IEC_FREQUENCIES, LINEARITY_FREQUENCY
 from core.standards import STANDARDS, conformity_statement, standard_problems
 
 REQUIRED_DEVICE_FIELDS = {
@@ -46,7 +46,12 @@ def collect_report_data(engine):
         "results": engine.get_results(),
         "coverage": engine.coverage(),
         "missing": engine.missing_points(),
-        "summary": summary
+        "summary": summary,
+        "max_output": engine.get_max_output(),
+        # Planned points per test: output level at every frequency, linearity at 1 kHz.
+        "output_points": [(f, level) for f, level, tests in engine.test_plan() if "output" in tests],
+        "linearity_points": [(f, level) for f, level, tests in engine.test_plan() if "linearity" in tests],
+        "linearity_frequency": LINEARITY_FREQUENCY,
     }
 
 
@@ -80,22 +85,15 @@ def _identity(text):
     return text
 
 
-def missing_points_text(missing, tr=_identity):
-    """Group missing (frequency, level) pairs per frequency: '125 Hz: 20, 40 dB'."""
+def missing_points_text(missing):
+    """Group missing (frequency, level) pairs per frequency: '125 Hz: 70 dB HL; 1000 Hz: 20, 25 dB HL'."""
     by_freq = {}
     for f, level in missing:
         by_freq.setdefault(f, []).append(level)
-
-    parts = []
-    for f in IEC_FREQUENCIES:
-        levels = by_freq.get(f)
-        if not levels:
-            continue
-        if len(levels) == len(TEST_LEVELS_DB):
-            parts.append(f"{f} Hz: " + tr("all levels"))
-        else:
-            parts.append(f"{f} Hz: " + ", ".join(f"{l:.0f}" for l in sorted(levels)) + " dB HL")
-    return "; ".join(parts)
+    return "; ".join(
+        f"{f} Hz: " + ", ".join(f"{l:.0f}" for l in sorted(by_freq[f])) + " dB HL"
+        for f in IEC_FREQUENCIES if f in by_freq
+    )
 
 
 def report_warnings(data, tr=_identity):
@@ -116,7 +114,7 @@ def report_warnings(data, tr=_identity):
         summary = data["summary"]
         warnings.append(tr("{missing} of {planned} test points not measured — {list}").format(
             missing=summary["missing"], planned=summary["planned"],
-            list=missing_points_text(data["missing"], tr)))
+            list=missing_points_text(data["missing"])))
 
     failed = data["summary"]["failed"]
     if failed:
