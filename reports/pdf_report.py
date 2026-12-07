@@ -19,13 +19,12 @@ from core.constants import (
     ORG_NAME,
     IEC_FREQUENCIES,
     TEST_LEVELS_DB,
-    FREQUENCY_TOLERANCE_PCT,
     LEVEL_RESOLUTION_DB,
-    THD_MAX_PCT,
     PASS,
     FAIL
 )
-from reports.report_data import report_warnings, level_tolerance_text
+from core.standards import CRITERIA, CONFORMITY_RULE
+from reports.report_data import report_warnings
 
 PASS_BG = colors.HexColor("#d4f4dd")
 PASS_FG = colors.HexColor("#1b5e20")
@@ -34,6 +33,13 @@ FAIL_FG = colors.HexColor("#8b1a1a")
 MISSING_BG = colors.HexColor("#eeeeee")
 MISSING_FG = colors.HexColor("#777777")
 HEADER_BG = colors.HexColor("#1f3a5f")
+
+DISCLAIMER = (
+    "This report states results against IEC 60645-1:2017 using the RETSPL, acceptance limits and "
+    "uncertainties listed above. It is an accredited calibration certificate only when issued by a "
+    "laboratory accredited to ISO/IEC 17025 for this scope, with a traceable sound calibrator and "
+    "measuring chain."
+)
 
 
 def status_style(col, row, status):
@@ -64,6 +70,25 @@ def base_table_style():
     ]
 
 
+def label_table(rows, widths):
+    """Two label/value pairs per row, labels in bold grey."""
+    table = Table(rows, colWidths=widths)
+    table.setStyle(TableStyle([
+        ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+        ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
+        ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
+        ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#444444")),
+        ("TEXTCOLOR", (2, 0), (2, -1), colors.HexColor("#444444")),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
+    ]))
+    return table
+
+
+def number(value, fmt="{:g}"):
+    return "—" if value is None else fmt.format(value)
+
+
 class PDFReport:
     @staticmethod
     def export_calibration_report(file_path, data):
@@ -78,72 +103,84 @@ class PDFReport:
         )
         styles = getSampleStyleSheet()
         small = ParagraphStyle("small", parent=styles["Normal"], fontSize=8, leading=10)
+        cell = ParagraphStyle("cell", parent=small, fontSize=7.5, leading=9)
         h2 = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=12, spaceBefore=8, spaceAfter=4)
 
         info = data["device_info"]
         summary = data["summary"]
+        verdict = data["conformity"]
         elements = []
+
+        def v(key):
+            # Plain text for table cells; wrap in escape() inside Paragraph markup.
+            return info.get(key) or "—"
 
         elements.append(Paragraph("Audiometer Calibration Report", styles["Title"]))
         elements.append(Paragraph(
-            f"{escape(APP_NAME)} · {escape(ORG_NAME)} · Generated {data['generated']}", small
+            f"According to IEC 60645-1:2017 and ISO 389-1:2017 · {escape(APP_NAME)} · {escape(ORG_NAME)} · "
+            f"Generated {data['generated']}", small
         ))
-        elements.append(Spacer(1, 8))
+        elements.append(Spacer(1, 6))
 
-        # Device information
-        elements.append(Paragraph("Device Information", h2))
-        device_rows = [
-            ["Brand", info["brand"] or "—", "Calibration date", info["calibration_date"] or "—"],
-            ["Model / Type", info["model"] or "—", "Technician", info["technician"] or "—"],
-            ["Serial number", info["serial_number"] or "—", "Report date", data["report_date"]],
-        ]
-        device_table = Table(device_rows, colWidths=[30 * mm, 60 * mm, 32 * mm, 58 * mm])
-        device_table.setStyle(TableStyle([
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
-            ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
-            ("FONTNAME", (2, 0), (2, -1), "Helvetica-Bold"),
-            ("TEXTCOLOR", (0, 0), (0, -1), colors.HexColor("#444444")),
-            ("TEXTCOLOR", (2, 0), (2, -1), colors.HexColor("#444444")),
-            ("BOTTOMPADDING", (0, 0), (-1, -1), 2),
-        ]))
-        elements.append(device_table)
+        # 1. Item calibrated
+        elements.append(Paragraph("1. Audiometer under Test", h2))
+        elements.append(label_table([
+            ["Brand", v("brand"), "Calibration date", v("calibration_date")],
+            ["Model / Type", v("model"), "Audiometer type", v("audiometer_type")],
+            ["Serial number", v("serial_number"), "Earphone", v("transducer")],
+            ["Technician", v("technician"), "Report date", data["report_date"]],
+        ], [30 * mm, 58 * mm, 32 * mm, 60 * mm]))
         if info["notes"]:
-            elements.append(Spacer(1, 4))
-            elements.append(Paragraph(
-                "<b>Notes:</b> " + escape(info["notes"]).replace("\n", "<br/>"), small
-            ))
+            elements.append(Spacer(1, 3))
+            elements.append(Paragraph("<b>Notes:</b> " + escape(info["notes"]).replace("\n", "<br/>"), small))
 
-        # Result summary
-        elements.append(Paragraph("Summary", h2))
-        summary_rows = [
-            ["Planned", "Measured", "PASS", "FAIL", "Missing", "Overall"],
-            [summary["planned"], summary["measured"], summary["passed"],
-             summary["failed"], summary["missing"], summary["overall"]]
-        ]
-        summary_table = Table(summary_rows, colWidths=[30 * mm] * 6)
-        summary_style = base_table_style() + status_style(5, 1, summary["overall"])
-        summary_table.setStyle(TableStyle(summary_style))
-        elements.append(summary_table)
-
-        warnings = report_warnings(data)
-        if warnings:
-            elements.append(Spacer(1, 6))
-            elements.append(Paragraph(
-                "<b>Attention:</b><br/>" + "<br/>".join("• " + escape(w) for w in warnings),
-                ParagraphStyle("warn", parent=small, textColor=colors.HexColor("#8a5a00"),
-                               backColor=colors.HexColor("#fff4d6"), borderPadding=4)
-            ))
-
-        elements.append(Spacer(1, 4))
+        # 2. Standards and method
+        elements.append(Paragraph("2. Standards and Method", h2))
+        std_rows = [["Standard", "Used for"]]
+        for designation, _, use in data["standards"]:
+            std_rows.append([designation, Paragraph(escape(use), cell)])
+        std_table = Table(std_rows, colWidths=[38 * mm, 142 * mm])
+        std_style = base_table_style() + [("ALIGN", (1, 1), (1, -1), "LEFT")]
+        std_table.setStyle(TableStyle(std_style))
+        elements.append(std_table)
+        elements.append(Spacer(1, 3))
         elements.append(Paragraph(
-            f"<b>Criteria:</b> Calibration: corrected level equals calibrator level ({LEVEL_RESOLUTION_DB:g} dB resolution). "
-            f"Measurement: frequency within ±{FREQUENCY_TOLERANCE_PCT:g} % of nominal; "
-            f"level {level_tolerance_text()}; "
-            f"THD &lt;= {THD_MAX_PCT:g} %.", small
+            f"Method: the earphone output is measured in the {escape(v('coupler'))} with the measuring chain below. "
+            f"The chain is referred to the sound calibrator at {REFERENCE_FREQUENCY} Hz. "
+            "For each dial setting the expected sound pressure level is L(expected) = dial setting (dB HL) + "
+            "RETSPL (ISO 389-1:2017); the deviation is L(measured) - L(expected).", small
         ))
 
-        # Reference calibration (1 kHz, acoustic calibrator)
-        cal_block = [Paragraph(f"Reference Calibration ({REFERENCE_FREQUENCY} Hz, acoustic calibrator)", h2)]
+        # 3. Reference equipment and conditions
+        elements.append(Paragraph("3. Reference Equipment (Traceability) and Conditions", h2))
+        elements.append(label_table([
+            ["Sound calibrator", f"{v('calibrator_model')}, S/N {v('calibrator_serial')}",
+             "Calibrator class", f"IEC 60942 class {v('calibrator_class')}"],
+            ["Certificate no.", v("calibrator_certificate"), "Valid until", v("calibrator_valid_until")],
+            ["Meter / microphone", f"{v('meter_model')}, S/N {v('meter_serial')}", "Coupler", v("coupler")],
+            ["Temperature", f"{v('temperature_c')} °C", "Relative humidity", f"{v('humidity_pct')} %"],
+            ["Static pressure", f"{v('pressure_kpa')} kPa", "Location", v("location")],
+        ], [30 * mm, 58 * mm, 32 * mm, 60 * mm]))
+
+        # 4. Acceptance limits, uncertainty, decision rule
+        criteria_block = [Paragraph("4. Acceptance Limits, Uncertainty and Decision Rule", h2)]
+        crit_rows = [["Quantity", "Acceptance limit (±)", "Lab uncertainty U (k=2)", "Umax (Table 7)", "U <= Umax"]]
+        crit_style = base_table_style()
+        for i, (key, label, unit, _) in enumerate(CRITERIA, start=1):
+            c = data["criteria"][key]
+            ok = None if c["u"] is None or c["umax"] is None else (PASS if c["u"] <= c["umax"] + 1e-9 else FAIL)
+            crit_rows.append([label, f"{c['limit']:g} {unit}", number(c["u"], "{:g} " + unit),
+                              number(c["umax"], "{:g} " + unit), ok or "NOT SET"])
+            crit_style += status_style(4, i, ok)
+        crit_table = Table(crit_rows, colWidths=[44 * mm, 34 * mm, 38 * mm, 34 * mm, 30 * mm])
+        crit_table.setStyle(TableStyle(crit_style))
+        criteria_block.append(crit_table)
+        criteria_block.append(Spacer(1, 3))
+        criteria_block.append(Paragraph("<b>Decision rule:</b> " + escape(CONFORMITY_RULE), small))
+        elements.append(KeepTogether(criteria_block))
+
+        # 5. Reference calibration (1 kHz) + RETSPL / correction per frequency
+        cal_block = [Paragraph(f"5. Reference Calibration ({REFERENCE_FREQUENCY} Hz) and Corrections", h2)]
         cal_rows = [["Frequency (Hz)", "Measured (dB)", "Calibrator (dB)",
                      "Gain Correction (dB)", "Corrected (dB)", "Status"]]
         cal_style = base_table_style()
@@ -157,37 +194,60 @@ class PDFReport:
                 f"{p['gain_correction_db']:+.2f}", f"{p['corrected_db']:.2f}", p["status"]
             ])
             cal_style += status_style(5, 1, p["status"])
-        cal_table = Table(cal_rows, colWidths=[26 * mm, 28 * mm, 28 * mm, 34 * mm, 28 * mm, 34 * mm])
+        cal_table = Table(cal_rows, colWidths=[26 * mm, 28 * mm, 28 * mm, 34 * mm, 28 * mm, 36 * mm])
         cal_table.setStyle(TableStyle(cal_style))
         cal_block.append(cal_table)
+        cal_block.append(Spacer(1, 4))
+
+        freq_rows = [["Frequency (Hz)"] + [str(f) for f in IEC_FREQUENCIES]]
+        freq_rows.append(["RETSPL (dB re 20 µPa)"] + [f"{data['retspl'][f]:.1f}" for f in IEC_FREQUENCIES])
+        freq_rows.append(["Mic response corr. (dB)"] + [
+            "ref" if r["frequency"] == REFERENCE_FREQUENCY else f"{r['response_db']:+.2f}" for r in data["response"]
+        ])
+        freq_rows.append(["Total correction (dB)"] + [
+            "—" if r["total_db"] is None else f"{r['total_db']:+.2f}" for r in data["response"]
+        ])
+        freq_table = Table(freq_rows, colWidths=[40 * mm] + [20 * mm] * len(IEC_FREQUENCIES))
+        freq_table.setStyle(TableStyle(base_table_style() + [
+            ("FONTNAME", (0, 1), (0, -1), "Helvetica-Bold"), ("ALIGN", (0, 1), (0, -1), "LEFT")
+        ]))
+        cal_block.append(freq_table)
         cal_block.append(Spacer(1, 2))
         cal_block.append(Paragraph(
-            "Gain Correction = Calibrator - Measured. Corrected = Measured + Gain Correction.", small
+            f"Gain correction = calibrator level - measured; the calibration passes when the corrected level equals the "
+            f"calibrator level ({LEVEL_RESOLUTION_DB:g} dB resolution). Total correction = gain correction + microphone "
+            "response correction, added to every raw reading at that frequency. RETSPL values as entered by the "
+            "laboratory from ISO 389-1:2017 for the earphone and coupler stated.", small
         ))
         elements.append(KeepTogether(cal_block))
 
-        # Calibration points: microphone frequency-response correction
-        resp_block = [Paragraph("Calibration Points (microphone response, relative to 1 kHz)", h2)]
-        resp_rows = [["Frequency (Hz)", "Response Correction (dB)", "Total Correction (dB)"]]
-        for r in data["response"]:
-            resp_rows.append([
-                r["frequency"],
-                "0.00 (reference)" if r["frequency"] == REFERENCE_FREQUENCY else f"{r['response_db']:+.2f}",
-                "—" if r["total_db"] is None else f"{r['total_db']:+.2f}"
+        # 6. Results
+        elements.append(Paragraph("6. Measurement Results", h2))
+        result_rows = [[
+            "Freq\n(Hz)", "Dial\n(dB HL)", "Expected\n(dB SPL)", "Measured\n(dB SPL)", "Dev.\n(dB)", "Level",
+            "Measured\nfreq (Hz)", "Freq", "THD\n(%)", "THD", "Overall"
+        ]]
+        result_style = base_table_style()
+        results = sorted(data["results"], key=lambda r: (r["frequency"], r["level_db"]))
+        for i, r in enumerate(results, start=1):
+            result_rows.append([
+                r["frequency"], f"{r['level_db']:.0f}", f"{r['expected_spl_db']:.1f}", f"{r['calibrated_db']:.1f}",
+                f"{r['level_deviation_db']:+.1f}", r["level_status"],
+                f"{r['measured_frequency']:.1f}", r["frequency_status"],
+                f"{r['thd']:.2f}", r["thd_status"], r["overall_status"]
             ])
-        resp_table = Table(resp_rows, colWidths=[40 * mm, 60 * mm, 60 * mm])
-        resp_table.setStyle(TableStyle(base_table_style()))
-        resp_block.append(resp_table)
-        resp_block.append(Spacer(1, 2))
-        resp_block.append(Paragraph(
-            "Total Correction = Gain Correction + Response Correction; added to every raw reading at that frequency.",
-            small
-        ))
-        elements.append(KeepTogether(resp_block))
+            for col, key in [(5, "level_status"), (7, "frequency_status"), (9, "thd_status"), (10, "overall_status")]:
+                result_style += status_style(col, i, r[key])
+        if not results:
+            result_rows.append(["No measurement results"] + [""] * 10)
+            result_style.append(("SPAN", (0, 1), (-1, 1)))
+        result_table = Table(result_rows, repeatRows=1)
+        result_table.setStyle(TableStyle(result_style))
+        elements.append(result_table)
 
         # Completeness grid
-        grid_block = [Paragraph("Data Completeness (Frequency × Level)", h2)]
-        grid_rows = [["Frequency"] + [f"{l} dB" for l in TEST_LEVELS_DB]]
+        grid_block = [Paragraph("Data Completeness (Frequency × Dial Setting)", h2)]
+        grid_rows = [["Frequency"] + [f"{l} dB HL" for l in TEST_LEVELS_DB]]
         grid_style = base_table_style()
         for i, f in enumerate(IEC_FREQUENCIES, start=1):
             row = [f"{f} Hz"]
@@ -202,33 +262,46 @@ class PDFReport:
         grid_block.append(grid_table)
         elements.append(KeepTogether(grid_block))
 
-        # Detailed results
-        elements.append(Paragraph("Measurement Results", h2))
-        result_rows = [[
-            "Freq (Hz)", "Measured\nFreq (Hz)", "Freq",
-            "Level (dB)", "Calibrated\nLevel (dB)", "Level",
-            "THD (%)", "THD", "Overall"
-        ]]
-        result_style = base_table_style()
-        results = sorted(data["results"], key=lambda r: (r["frequency"], r["level_db"]))
-        for i, r in enumerate(results, start=1):
-            result_rows.append([
-                r["frequency"], f"{r['measured_frequency']:.1f}", r["frequency_status"],
-                f"{r['level_db']:.0f}", f"{r['calibrated_db']:.1f}", r["level_status"],
-                f"{r['thd']:.2f}", r["thd_status"], r["overall_status"]
-            ])
-            for col, key in [(2, "frequency_status"), (5, "level_status"),
-                             (7, "thd_status"), (8, "overall_status")]:
-                result_style += status_style(col, i, r[key])
-        if not results:
-            result_rows.append(["No measurement results"] + [""] * 8)
-            result_style.append(("SPAN", (0, 1), (-1, 1)))
-        result_table = Table(result_rows, repeatRows=1)
-        result_table.setStyle(TableStyle(result_style))
-        elements.append(result_table)
+        # 7. Statement of conformity
+        statement = {
+            PASS: "The audiometer CONFORMS to IEC 60645-1:2017 for the quantities and points tested.",
+            FAIL: "The audiometer DOES NOT CONFORM to IEC 60645-1:2017: at least one tested point exceeds "
+                  "its acceptance limit.",
+            "INCOMPLETE": "No statement of conformity: the planned test points were not all measured.",
+            "NOT DEMONSTRATED": "Conformity NOT DEMONSTRATED: all points are within the acceptance limits, but the "
+                                "measurement uncertainty does not meet the IEC 60645-1:2017 requirement (U <= Umax).",
+        }[verdict]
+        verdict_table = Table([["Statement of conformity", verdict]], colWidths=[50 * mm, 130 * mm])
+        verdict_table.setStyle(TableStyle([
+            ("FONTSIZE", (0, 0), (-1, -1), 10),
+            ("FONTNAME", (0, 0), (-1, -1), "Helvetica-Bold"),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#9aa5b1")),
+        ] + status_style(1, 0, verdict if verdict in (PASS, FAIL) else None)))
+        conformity_block = [Paragraph("7. Statement of Conformity", h2), verdict_table, Spacer(1, 3),
+                            Paragraph(escape(statement), small)]
+        if data["conformity_reasons"]:
+            conformity_block.append(Paragraph(
+                "<br/>".join("• " + escape(reason) for reason in data["conformity_reasons"]), small))
+        conformity_block.append(Spacer(1, 3))
+        conformity_block.append(Paragraph(
+            f"Summary: {summary['measured']} of {summary['planned']} points measured, "
+            f"{summary['passed']} PASS, {summary['failed']} FAIL, {summary['missing']} missing.", small))
+        elements.append(KeepTogether(conformity_block))
+
+        warnings = report_warnings(data)
+        if warnings:
+            elements.append(Spacer(1, 6))
+            elements.append(Paragraph(
+                "<b>Open items:</b><br/>" + "<br/>".join("• " + escape(w) for w in warnings),
+                ParagraphStyle("warn", parent=small, textColor=colors.HexColor("#8a5a00"),
+                               backColor=colors.HexColor("#fff4d6"), borderPadding=4)
+            ))
+
+        elements.append(Spacer(1, 6))
+        elements.append(Paragraph("<i>" + escape(DISCLAIMER) + "</i>", small))
 
         # Sign-off
-        technician = escape(info["technician"]) or "____________________"
+        technician = info["technician"] or "____________________"
         sign_rows = [
             ["Calibrated by", "Signature", "Date"],
             [technician, "", data["report_date"]]

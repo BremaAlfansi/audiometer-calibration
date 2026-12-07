@@ -13,6 +13,8 @@ IEC_FREQUENCIES = [
     8000
 ]
 
+# Audiometer dial settings in dB HL. The expected sound pressure level in the coupler
+# is HL + RETSPL (ISO 389-1), see core/standards.py.
 TEST_LEVELS_DB = [
     20,
     40,
@@ -30,25 +32,10 @@ CALIBRATOR_LEVELS_DB = [94.0, 114.0]
 DEFAULT_SAMPLE_RATE = 48000
 DEFAULT_BLOCK_SIZE = 4096
 
-# Pass/fail criteria, one per parameter.
 # Calibration has no tolerance: measured must equal reference once both are
 # rounded to this resolution (0.1 dB = the precision shown on screen).
+# Measurement acceptance limits and uncertainties live in core/standards.py.
 LEVEL_RESOLUTION_DB = 0.1
-# Measurement level tolerance (IEC 60645-1 / ANSI S3.6):
-# +/-3 dB up to 4 kHz, +/-5 dB above 4 kHz.
-LEVEL_TOLERANCE_DB = {
-    125: 3.0,
-    250: 3.0,
-    500: 3.0,
-    1000: 3.0,
-    2000: 3.0,
-    4000: 3.0,
-    8000: 5.0
-}
-# Frequency accuracy, percent of the nominal frequency (IEC 60645-1, type 1/2).
-FREQUENCY_TOLERANCE_PCT = 1.0
-# Maximum total harmonic distortion, percent (IEC 60645-1, air conduction).
-THD_MAX_PCT = 2.5
 
 # "Tone detected" needs all three: loud enough, above the sub-audio range,
 # and a spectral peak standing clearly above the noise (a pure tone, not room noise).

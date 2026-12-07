@@ -91,7 +91,7 @@ class MeasurementPage(QWidget):
 
         self.level_combo = QComboBox()
         for level in TEST_LEVELS_DB:
-            self.level_combo.addItem(f"{level} dB", float(level))
+            self.level_combo.addItem(f"{level} dB HL", float(level))
         self.level_combo.currentIndexChanged.connect(self.on_point_changed)
 
         self.save_button = QPushButton(tr("Save Result"))
@@ -143,9 +143,10 @@ class MeasurementPage(QWidget):
         # Frequency | Level | THD, left to right; measured values carry their own color.
         columns = [
             tr("Frequency (Hz)"),
-            tr("Level (dB)"),
+            tr("Level (dB HL)"),
             tr("Measured freq (Hz)"),
-            tr("Corrected level (dB)"),
+            tr("Measured level (dB SPL)"),
+            tr("Deviation (dB)"),
             "THD (%)",
             tr("Overall")
         ]
@@ -356,6 +357,7 @@ class MeasurementPage(QWidget):
                 NumericItem(r["level_db"], f"{r['level_db']:.0f}"),
                 status_value_item(r["measured_frequency"], f"{r['measured_frequency']:.1f}", r["frequency_status"]),
                 status_value_item(r["calibrated_db"], f"{r['calibrated_db']:.1f}", r["level_status"]),
+                status_value_item(r["level_deviation_db"], f"{r['level_deviation_db']:+.1f}", r["level_status"]),
                 status_value_item(r["thd"], f"{r['thd']:.2f}", r["thd_status"]),
                 status_item(r["overall_status"])
             ]

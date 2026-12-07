@@ -3,12 +3,10 @@ from core.constants import (
     TEST_LEVELS_DB,
     REFERENCE_FREQUENCY,
     LEVEL_RESOLUTION_DB,
-    LEVEL_TOLERANCE_DB,
-    FREQUENCY_TOLERANCE_PCT,
-    THD_MAX_PCT,
     PASS,
     FAIL
 )
+from core.standards import CRITERIA, TRANSDUCERS, DEFAULT_TRANSDUCER, criterion_for_level
 from database.db import CalibrationDatabase
 
 
@@ -88,41 +86,84 @@ class CalibrationEngine:
             return None
         return point["gain_correction_db"] + self.get_response_corrections()[frequency]
 
-    # Step 3: verification (per-parameter pass/fail)
+    # Standard settings: acceptance limits, uncertainty and RETSPL (IEC 60645-1:2017, ISO 389-1:2017)
+
+    def get_criteria(self):
+        """key -> {"limit", "u", "umax"}; limit defaults from core.standards, U and Umax start empty."""
+        stored = self.database.get_settings("criterion.")
+        criteria = {}
+        for key, _, _, default_limit in CRITERIA:
+            def value(field, default=None):
+                text = stored.get(f"criterion.{key}.{field}")
+                return default if text is None else float(text)
+            criteria[key] = {"limit": value("limit", default_limit), "u": value("u"), "umax": value("umax")}
+        return criteria
+
+    def set_criterion(self, key, field, value):
+        self.database.set_setting(f"criterion.{key}.{field}", value)
+
+    def get_retspl(self):
+        """RETSPL per frequency (dB re 20 µPa); the selected transducer's preset until edited."""
+        stored = self.database.get_retspl()
+        if stored:
+            return {f: float(stored.get(f, 0.0)) for f in IEC_FREQUENCIES}
+        name = self.database.get_device_info()["transducer"] or DEFAULT_TRANSDUCER
+        return dict(TRANSDUCERS.get(name, TRANSDUCERS[DEFAULT_TRANSDUCER])["retspl"])
+
+    def set_retspl(self, values):
+        self.database.set_retspl(values)
+
+    def apply_transducer_preset(self, name):
+        self.database.save_device_info({"transducer": name, "coupler": TRANSDUCERS[name]["coupler"]})
+        self.database.set_retspl(TRANSDUCERS[name]["retspl"])
+
+    # Step 3: verification (per-parameter pass/fail, IEC 60645-1:2017 acceptance limits)
+
+    def frequency_ok(self, target_hz, measured_hz, criteria=None):
+        limit = (criteria or self.get_criteria())["frequency"]["limit"]
+        return abs(measured_hz - target_hz) <= target_hz * limit / 100 + 1e-9
 
     @staticmethod
-    def frequency_ok(target_hz, measured_hz):
-        return abs(measured_hz - target_hz) <= target_hz * FREQUENCY_TOLERANCE_PCT / 100
+    def level_deviation(calibrated_db, expected_spl_db):
+        # Rounded to the display resolution so 3.04 dB off reads as 3.0 and passes a 3 dB limit.
+        return round((calibrated_db - expected_spl_db) / LEVEL_RESOLUTION_DB) * LEVEL_RESOLUTION_DB
 
-    @staticmethod
-    def level_ok(frequency, target_db, calibrated_db):
-        # Round the deviation to the display resolution so 3.04 dB off reads as 3.0 and passes.
-        deviation = round(abs(calibrated_db - target_db) / LEVEL_RESOLUTION_DB) * LEVEL_RESOLUTION_DB
-        return deviation <= LEVEL_TOLERANCE_DB[frequency] + 1e-9
+    def judge(self, result, criteria=None, retspl=None):
+        """(Re)compute expected SPL and every status from the stored measurement."""
+        criteria = criteria or self.get_criteria()
+        retspl = retspl or self.get_retspl()
+        frequency = result["frequency"]
+
+        expected = result["level_db"] + retspl[frequency]
+        deviation = self.level_deviation(result["calibrated_db"], expected)
+        level_limit = criteria[criterion_for_level(frequency)]["limit"]
+
+        result["retspl_db"] = retspl[frequency]
+        result["expected_spl_db"] = expected
+        result["level_deviation_db"] = deviation
+        result["level_limit_db"] = level_limit
+        result["frequency_limit_pct"] = criteria["frequency"]["limit"]
+        result["thd_limit_pct"] = criteria["thd"]["limit"]
+
+        result["frequency_status"] = PASS if self.frequency_ok(frequency, result["measured_frequency"], criteria) else FAIL
+        result["level_status"] = PASS if abs(deviation) <= level_limit + 1e-9 else FAIL
+        result["thd_status"] = PASS if result["thd"] <= criteria["thd"]["limit"] + 1e-9 else FAIL
+        statuses = (result["frequency_status"], result["level_status"], result["thd_status"])
+        result["overall_status"] = PASS if all(s == PASS for s in statuses) else FAIL
+        return result
 
     def evaluate(self, frequency, level_db, reading, correction_db):
+        """`level_db` is the audiometer dial setting in dB HL."""
         reading = {key: float(reading[key]) for key in ("frequency", "db", "thd")}
-        calibrated_db = reading["db"] + correction_db
-
-        frequency_status = PASS if self.frequency_ok(frequency, reading["frequency"]) else FAIL
-        level_status = PASS if self.level_ok(frequency, level_db, calibrated_db) else FAIL
-        thd_status = PASS if reading["thd"] <= THD_MAX_PCT else FAIL
-
-        statuses = (frequency_status, level_status, thd_status)
-
-        return {
+        return self.judge({
             "frequency": frequency,
             "level_db": level_db,
             "measured_frequency": reading["frequency"],
-            "frequency_status": frequency_status,
             "measured_db": reading["db"],
             "gain_correction_db": correction_db,
-            "calibrated_db": calibrated_db,
-            "level_status": level_status,
+            "calibrated_db": reading["db"] + correction_db,
             "thd": reading["thd"],
-            "thd_status": thd_status,
-            "overall_status": PASS if all(s == PASS for s in statuses) else FAIL
-        }
+        })
 
     def save_result(self, result):
         self.database.upsert_verification_result(result)
@@ -134,7 +175,9 @@ class CalibrationEngine:
         self.database.delete_verification_result(frequency, level_db)
 
     def get_results(self):
-        return self.database.get_verification_results()
+        # Judged on read, so statuses always match the limits and RETSPL printed in the report.
+        criteria, retspl = self.get_criteria(), self.get_retspl()
+        return [self.judge(r, criteria, retspl) for r in self.database.get_verification_results()]
 
     def coverage(self):
         """Map every planned (frequency, level) pair to its result, or None."""

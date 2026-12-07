@@ -37,7 +37,22 @@ class CalibrationDatabase:
         "calibration_date",
         "technician",
         "notes",
-        "report_date"
+        "report_date",
+        # Standard & equipment (traceability and conditions printed in the report)
+        "audiometer_type",
+        "transducer",
+        "coupler",
+        "calibrator_model",
+        "calibrator_serial",
+        "calibrator_class",
+        "calibrator_certificate",
+        "calibrator_valid_until",
+        "meter_model",
+        "meter_serial",
+        "temperature_c",
+        "humidity_pct",
+        "pressure_kpa",
+        "location"
     ]
 
     def __init__(self, db_path="database/audicalpro.db"):
@@ -95,6 +110,13 @@ class CalibrationDatabase:
         CREATE TABLE IF NOT EXISTS frequency_response (
             frequency INTEGER PRIMARY KEY,
             correction_db REAL NOT NULL
+        )
+        """)
+
+        cur.execute("""
+        CREATE TABLE IF NOT EXISTS retspl (
+            frequency INTEGER PRIMARY KEY,
+            retspl_db REAL NOT NULL
         )
         """)
 
@@ -254,7 +276,7 @@ class CalibrationDatabase:
         conn.close()
 
         info = {field: "" for field in self.DEVICE_FIELDS}
-        info.update(dict(rows))
+        info.update({k: v for k, v in rows if k in info})
         return info
 
     def save_device_info(self, info):
@@ -267,5 +289,44 @@ class CalibrationDatabase:
             for field in self.DEVICE_FIELDS
             if field in info
         ])
+        conn.commit()
+        conn.close()
+
+    # Free-form settings (acceptance limits and uncertainties), same key/value table
+
+    def get_setting(self, key):
+        conn = self.connect()
+        row = conn.execute("SELECT value FROM device_info WHERE key = ?", (key,)).fetchone()
+        conn.close()
+        return None if row is None else row[0]
+
+    def set_setting(self, key, value):
+        conn = self.connect()
+        if value is None or value == "":
+            conn.execute("DELETE FROM device_info WHERE key = ?", (key,))
+        else:
+            conn.execute("INSERT OR REPLACE INTO device_info (key, value) VALUES (?, ?)", (key, str(value)))
+        conn.commit()
+        conn.close()
+
+    def get_settings(self, prefix):
+        conn = self.connect()
+        rows = conn.execute("SELECT key, value FROM device_info WHERE key LIKE ?", (prefix + "%",)).fetchall()
+        conn.close()
+        return dict(rows)
+
+    # RETSPL per frequency (dB re 20 µPa) for the selected earphone/coupler
+
+    def get_retspl(self):
+        conn = self.connect()
+        rows = conn.execute("SELECT frequency, retspl_db FROM retspl").fetchall()
+        conn.close()
+        return dict(rows)
+
+    def set_retspl(self, values):
+        conn = self.connect()
+        conn.execute("DELETE FROM retspl")
+        conn.executemany("INSERT INTO retspl (frequency, retspl_db) VALUES (?, ?)",
+                         [(int(f), float(v)) for f, v in values.items()])
         conn.commit()
         conn.close()

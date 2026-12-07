@@ -10,7 +10,15 @@ from datetime import datetime
 
 SESSION_EXTENSION = ".audical"
 SESSION_FORMAT = "AudiCalPro session"
-SESSION_VERSION = 1
+# 2: adds RETSPL and acceptance limits / uncertainties (IEC 60645-1:2017, ISO 389-1:2017).
+SESSION_VERSION = 2
+
+
+RESULT_FIELDS = {
+    "timestamp", "frequency", "level_db", "measured_frequency", "frequency_status",
+    "measured_db", "gain_correction_db", "calibrated_db", "level_status",
+    "thd", "thd_status", "overall_status",
+}
 
 
 class SessionError(Exception):
@@ -26,8 +34,10 @@ def save_session(path, engine):
         "device_info": db.get_device_info(),
         "reference_point": engine.get_reference_point(),
         "response_corrections": {str(f): c for f, c in engine.get_response_corrections().items()},
-        # Row ids are internal to the database; the file only needs the measured data.
-        "results": [{k: v for k, v in r.items() if k != "id"} for r in engine.get_results()],
+        "retspl": {str(f): v for f, v in engine.get_retspl().items()},
+        "criteria": engine.get_criteria(),
+        # Only the measured data: ids are internal and statuses are re-judged on load.
+        "results": [{k: v for k, v in r.items() if k in RESULT_FIELDS} for r in engine.get_results()],
     }
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
@@ -59,6 +69,13 @@ def load_session(path, engine):
 
     for frequency, correction in data.get("response_corrections", {}).items():
         engine.set_response_correction(int(frequency), float(correction))
+
+    # Version 1 files have no RETSPL / criteria: the current settings stay in place.
+    if "retspl" in data:
+        engine.set_retspl({int(f): float(v) for f, v in data["retspl"].items()})
+    for key, values in data.get("criteria", {}).items():
+        for field, value in values.items():
+            engine.set_criterion(key, field, value)
 
     for result in data.get("results", []):
         db.upsert_verification_result(result)

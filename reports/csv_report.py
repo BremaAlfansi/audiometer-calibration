@@ -4,16 +4,18 @@ from core.constants import (
     IEC_FREQUENCIES,
     TEST_LEVELS_DB,
     REFERENCE_FREQUENCY,
-    FREQUENCY_TOLERANCE_PCT,
-    LEVEL_RESOLUTION_DB,
-    THD_MAX_PCT
+    LEVEL_RESOLUTION_DB
 )
-from reports.report_data import report_warnings, level_tolerance_text
+from core.standards import CRITERIA, CONFORMITY_RULE, EQUIPMENT_FIELDS, CONDITION_FIELDS
+from reports.report_data import report_warnings
 
 DEVICE_LABELS = [
     ("brand", "Brand"),
     ("model", "Model / Type"),
     ("serial_number", "Serial number"),
+    ("audiometer_type", "Audiometer type (IEC 60645-1)"),
+    ("transducer", "Earphone"),
+    ("coupler", "Coupler / ear simulator"),
     ("calibration_date", "Calibration date"),
     ("technician", "Technician"),
     ("notes", "Notes"),
@@ -30,21 +32,26 @@ CALIBRATION_HEADER = [
     "Calibrated at"
 ]
 
-RESPONSE_HEADER = [
+FREQUENCY_HEADER = [
     "Frequency (Hz)",
-    "Response correction (dB re 1 kHz)",
+    "RETSPL (dB re 20 uPa, ISO 389-1:2017)",
+    "Mic response correction (dB re 1 kHz)",
     "Total correction (dB) = Gain + Response"
 ]
 
 RESULT_HEADER = [
     "Frequency (Hz)",
+    "Dial setting (dB HL)",
+    "RETSPL (dB)",
+    "Expected (dB SPL) = HL + RETSPL",
+    "Raw Level (dBFS)",
+    "Total Correction (dB)",
+    "Measured (dB SPL)",
+    "Deviation (dB)",
+    "Level limit (+/- dB)",
+    "Level Status",
     "Measured Frequency (Hz)",
     "Frequency Status",
-    "Level (dB)",
-    "Raw Level (dB)",
-    "Total Correction (dB)",
-    "Calibrated Level (dB)",
-    "Level Status",
     "THD (%)",
     "THD Status",
     "Overall",
@@ -52,20 +59,43 @@ RESULT_HEADER = [
 ]
 
 
+def number(value):
+    return "" if value is None else f"{value:g}"
+
+
 def report_rows(data):
     """All report sections as rows; shared by the CSV and Excel exports."""
-    rows = [["Audiometer Calibration Report"], ["Generated", data["generated"]], []]
+    info = data["device_info"]
+    rows = [["Audiometer Calibration Report (IEC 60645-1:2017 / ISO 389-1:2017)"],
+            ["Generated", data["generated"]], []]
 
-    rows.append(["DEVICE INFORMATION"])
+    rows.append(["AUDIOMETER UNDER TEST"])
     for key, label in DEVICE_LABELS:
-        rows.append([label, data["device_info"].get(key, "")])
+        rows.append([label, info.get(key, "")])
     rows.append([])
 
-    rows.append(["CRITERIA"])
-    rows.append(["Frequency", f"within +/- {FREQUENCY_TOLERANCE_PCT:g} % of nominal"])
-    rows.append(["Calibration", f"corrected level equals calibrator level ({LEVEL_RESOLUTION_DB:g} dB resolution)"])
-    rows.append(["Level", level_tolerance_text()])
-    rows.append(["THD", f"<= {THD_MAX_PCT:g} %"])
+    rows.append(["STANDARDS"])
+    for designation, title, use in data["standards"]:
+        rows.append([designation, title, use])
+    rows.append([])
+
+    rows.append(["REFERENCE EQUIPMENT (TRACEABILITY) AND CONDITIONS"])
+    for key, label, _ in EQUIPMENT_FIELDS:
+        rows.append([label, info.get(key, "")])
+    rows.append(["Calibrator class (IEC 60942)", info.get("calibrator_class", "")])
+    rows.append(["Calibrator certificate valid until", info.get("calibrator_valid_until", "")])
+    for key, label in CONDITION_FIELDS:
+        rows.append([label, info.get(key, "")])
+    rows.append(["Location", info.get("location", "")])
+    rows.append([])
+
+    rows.append(["ACCEPTANCE LIMITS AND UNCERTAINTY (k = 2)"])
+    rows.append(["Quantity", "Unit", "Acceptance limit (+/-)", "Lab uncertainty U", "Umax (IEC 60645-1:2017 Table 7)"])
+    for key, label, unit, _ in CRITERIA:
+        c = data["criteria"][key]
+        rows.append([label, unit, number(c["limit"]), number(c["u"]), number(c["umax"])])
+    rows.append(["Decision rule", CONFORMITY_RULE])
+    rows.append(["Calibration (1 kHz)", f"corrected level equals calibrator level ({LEVEL_RESOLUTION_DB:g} dB resolution)"])
     rows.append([])
 
     rows.append([f"REFERENCE CALIBRATION ({REFERENCE_FREQUENCY} Hz, ACOUSTIC CALIBRATOR)"])
@@ -85,11 +115,12 @@ def report_rows(data):
         ])
     rows.append([])
 
-    rows.append(["CALIBRATION POINTS (MICROPHONE RESPONSE CORRECTION RELATIVE TO 1 kHz)"])
-    rows.append(RESPONSE_HEADER)
+    rows.append(["RETSPL AND CORRECTIONS PER FREQUENCY"])
+    rows.append(FREQUENCY_HEADER)
     for r in data["response"]:
         rows.append([
             r["frequency"],
+            f"{data['retspl'][r['frequency']]:.1f}",
             f"{r['response_db']:+.2f}",
             "" if r["total_db"] is None else f"{r['total_db']:+.2f}"
         ])
@@ -102,17 +133,21 @@ def report_rows(data):
         for level in TEST_LEVELS_DB:
             r = data["coverage"][(f, float(level))]
             if r is None:
-                rows.append([f, "", "", level] + [""] * 6 + ["MISSING", ""])
+                rows.append([f, level] + [""] * 12 + ["MISSING", ""])
                 continue
             rows.append([
                 r["frequency"],
-                f"{r['measured_frequency']:.1f}",
-                r["frequency_status"],
                 f"{r['level_db']:.0f}",
+                f"{r['retspl_db']:.1f}",
+                f"{r['expected_spl_db']:.1f}",
                 f"{r['measured_db']:.2f}",
                 f"{r['gain_correction_db']:+.2f}",
                 f"{r['calibrated_db']:.2f}",
+                f"{r['level_deviation_db']:+.1f}",
+                f"{r['level_limit_db']:g}",
                 r["level_status"],
+                f"{r['measured_frequency']:.1f}",
+                r["frequency_status"],
                 f"{r['thd']:.2f}",
                 r["thd_status"],
                 r["overall_status"],
@@ -127,12 +162,14 @@ def report_rows(data):
     rows.append(["PASS", summary["passed"]])
     rows.append(["FAIL", summary["failed"]])
     rows.append(["Missing", summary["missing"]])
-    rows.append(["Overall", summary["overall"]])
+    rows.append(["Statement of conformity (IEC 60645-1:2017)", data["conformity"]])
+    for reason in data["conformity_reasons"]:
+        rows.append(["", reason])
 
     warnings = report_warnings(data)
     if warnings:
         rows.append([])
-        rows.append(["WARNINGS"])
+        rows.append(["OPEN ITEMS"])
         rows.extend([w] for w in warnings)
 
     return rows

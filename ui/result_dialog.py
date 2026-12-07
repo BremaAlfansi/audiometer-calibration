@@ -11,7 +11,6 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 
-from core.constants import FREQUENCY_TOLERANCE_PCT, THD_MAX_PCT, LEVEL_TOLERANCE_DB
 from ui.i18n import tr
 from ui.style import status_item, style_status_label, setup_table, s
 
@@ -28,21 +27,22 @@ def parameter_rows(result):
             names[0],
             f"{result['frequency']} Hz",
             f"{result['measured_frequency']:.1f} Hz",
-            f"± {FREQUENCY_TOLERANCE_PCT:g} %",
+            f"± {result['frequency_limit_pct']:g} %",
             result["frequency_status"]
         ),
         (
+            # Dial setting in dB HL; the coupler should read HL + RETSPL in dB SPL.
             names[1],
-            f"{result['level_db']:.1f} dB",
-            f"{result['calibrated_db']:.1f} dB",
-            f"± {LEVEL_TOLERANCE_DB[result['frequency']]:g} dB",
+            f"{result['level_db']:.0f} dB HL = {result['expected_spl_db']:.1f} dB SPL",
+            f"{result['calibrated_db']:.1f} dB SPL ({result['level_deviation_db']:+.1f})",
+            f"± {result['level_limit_db']:g} dB",
             result["level_status"]
         ),
         (
             names[2],
             "—",
             f"{result['thd']:.2f} %",
-            f"≤ {THD_MAX_PCT:g} %",
+            f"≤ {result['thd_limit_pct']:g} %",
             result["thd_status"]
         )
     ]
@@ -92,14 +92,14 @@ class ResultDetailDialog(QDialog):
     def __init__(self, result, parent=None):
         super().__init__(parent)
 
-        self.setWindowTitle(f"{result['frequency']} Hz · {result['level_db']:.0f} dB")
+        self.setWindowTitle(f"{result['frequency']} Hz · {result['level_db']:.0f} dB HL")
         self.setMinimumWidth(s(640))
 
         root = QVBoxLayout(self)
         root.setSpacing(12)
 
         header = QHBoxLayout()
-        title = QLabel(f"{result['frequency']} Hz · {result['level_db']:.0f} dB")
+        title = QLabel(f"{result['frequency']} Hz · {result['level_db']:.0f} dB HL")
         title.setObjectName("pageTitle")
         overall = QLabel()
         style_status_label(overall, result["overall_status"])

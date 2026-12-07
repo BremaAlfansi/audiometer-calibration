@@ -73,7 +73,7 @@ class ReportPage(QWidget):
 
         self.grid = QTableWidget(len(IEC_FREQUENCIES), len(TEST_LEVELS_DB))
         self.grid.setVerticalHeaderLabels([f"{f} Hz" for f in IEC_FREQUENCIES])
-        self.grid.setHorizontalHeaderLabels([f"{l} dB" for l in TEST_LEVELS_DB])
+        self.grid.setHorizontalHeaderLabels([f"{l} dB HL" for l in TEST_LEVELS_DB])
         self.grid.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.grid.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.grid.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
@@ -135,7 +135,10 @@ class ReportPage(QWidget):
         style_status_label(self.chips["failed"], "FAIL" if s["failed"] else None, f"FAIL {s['failed']}")
         style_status_label(self.chips["missing"], "FAIL" if s["missing"] else None,
                            f"{tr('Missing')} {s['missing']}")
-        style_status_label(self.chips["overall"], s["overall"], f"{tr('Overall')}: {s['overall']}")
+        verdict = data["conformity"]
+        style_status_label(self.chips["overall"], "PASS" if verdict == "PASS" else "FAIL",
+                           "IEC 60645-1: " + {"INCOMPLETE": tr("INCOMPLETE"),
+                                              "NOT DEMONSTRATED": tr("NOT DEMONSTRATED")}.get(verdict, verdict))
 
         warnings = report_warnings(data, tr)
         if warnings:
@@ -151,7 +154,7 @@ class ReportPage(QWidget):
                     self.grid.setItem(row, col, status_item(None, "—"))
                 else:
                     item = status_item(result["overall_status"])
-                    item.setToolTip(f"{result['calibrated_db']:.1f} dB")
+                    item.setToolTip(f"{result['calibrated_db']:.1f} dB SPL ({result['level_deviation_db']:+.1f} dB)")
                     self.grid.setItem(row, col, item)
 
     def open_cell(self, row, col):

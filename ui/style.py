@@ -42,8 +42,17 @@ def configure_for_screen(width, height):
 
 
 def two_line_header(label):
-    """'Corrected level (dB)' -> 'Corrected level\\n(dB)' so narrow columns do not clip."""
-    return label.replace(" (", "\n(", 1)
+    """'Corrected level (dB)' -> 'Corrected level\\n(dB)' so narrow columns do not clip.
+
+    Long labels without a unit break at the space nearest the middle.
+    """
+    if " (" in label:
+        return label.replace(" (", "\n(", 1)
+    if len(label) > 14 and " " in label:
+        middle = len(label) // 2
+        split = min((i for i, ch in enumerate(label) if ch == " "), key=lambda i: abs(i - middle))
+        return label[:split] + "\n" + label[split + 1:]
+    return label
 
 
 def s(value):

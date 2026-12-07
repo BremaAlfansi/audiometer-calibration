@@ -1,7 +1,8 @@
 import re
 from datetime import date, datetime
 
-from core.constants import IEC_FREQUENCIES, TEST_LEVELS_DB, LEVEL_TOLERANCE_DB
+from core.constants import IEC_FREQUENCIES, TEST_LEVELS_DB
+from core.standards import STANDARDS, conformity_statement, standard_problems
 
 REQUIRED_DEVICE_FIELDS = {
     "brand": "Brand",
@@ -9,18 +10,6 @@ REQUIRED_DEVICE_FIELDS = {
     "serial_number": "Serial number",
     "technician": "Technician"
 }
-
-
-def level_tolerance_text():
-    """'+/-3 dB (125-4000 Hz), +/-5 dB (8000 Hz)' - groups frequencies sharing a tolerance."""
-    groups = {}
-    for f in IEC_FREQUENCIES:
-        groups.setdefault(LEVEL_TOLERANCE_DB[f], []).append(f)
-    parts = []
-    for tol, freqs in groups.items():
-        span = f"{freqs[0]} Hz" if len(freqs) == 1 else f"{freqs[0]}-{freqs[-1]} Hz"
-        parts.append(f"+/-{tol:g} dB ({span})")
-    return "within " + ", ".join(parts) + " of target"
 
 
 def missing_device_fields(info):
@@ -31,10 +20,19 @@ def collect_report_data(engine):
     point = engine.get_reference_point()
     corrections = engine.get_response_corrections()
     info = engine.database.get_device_info()
+    criteria = engine.get_criteria()
+    summary = engine.summary()
+    verdict, verdict_reasons = conformity_statement(summary, criteria)
     return {
         "generated": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "report_date": info["report_date"] or date.today().isoformat(),
         "device_info": info,
+        "standards": STANDARDS,
+        "criteria": criteria,
+        "retspl": engine.get_retspl(),
+        # IEC 60645-1:2017 verdict: PASS, FAIL, INCOMPLETE or NOT DEMONSTRATED (U > Umax / not set).
+        "conformity": verdict,
+        "conformity_reasons": verdict_reasons,
         "reference_point": point,
         # Per-frequency corrections; total is None until the 1 kHz calibration exists.
         "response": [
@@ -48,7 +46,7 @@ def collect_report_data(engine):
         "results": engine.get_results(),
         "coverage": engine.coverage(),
         "missing": engine.missing_points(),
-        "summary": engine.summary()
+        "summary": summary
     }
 
 
@@ -60,11 +58,8 @@ def file_slug(text):
 def report_file_name(engine, extension, kind="Report"):
     """e.g. AudiometerCalibration_Report_Interacoustics-AD629_SN123_2026-10-07_PASS.pdf"""
     info = engine.database.get_device_info()
-    summary = engine.summary()
-    if summary["missing"]:
-        result = "INCOMPLETE"
-    else:
-        result = summary["overall"]
+    result, _ = conformity_statement(engine.summary(), engine.get_criteria())
+    result = result.replace(" ", "-")
 
     serial = file_slug(info["serial_number"])
     if serial and not serial.upper().startswith("SN"):
@@ -99,7 +94,7 @@ def missing_points_text(missing, tr=_identity):
         if len(levels) == len(TEST_LEVELS_DB):
             parts.append(f"{f} Hz: " + tr("all levels"))
         else:
-            parts.append(f"{f} Hz: " + ", ".join(f"{l:.0f}" for l in sorted(levels)) + " dB")
+            parts.append(f"{f} Hz: " + ", ".join(f"{l:.0f}" for l in sorted(levels)) + " dB HL")
     return "; ".join(parts)
 
 
@@ -111,6 +106,8 @@ def report_warnings(data, tr=_identity):
     if missing_fields:
         warnings.append(tr("Device information incomplete: {fields}").format(
             fields=", ".join(tr(f) for f in missing_fields)))
+
+    warnings.extend(standard_problems(data["device_info"], data["criteria"], tr))
 
     if data["reference_point"] is None:
         warnings.append(tr("Not calibrated: no 1 kHz calibrator measurement"))
