@@ -4,6 +4,7 @@ from scipy.signal import windows
 from scipy.fft import rfft, rfftfreq
 
 from core.constants import MIN_TONE_FREQUENCY_HZ
+from core.standards import THD_MAX_HARMONIC_HZ
 
 # Standard octave-band centres covering the audiometric range (ISO 266).
 OCTAVE_BAND_CENTRES = [125, 250, 500, 1000, 2000, 4000, 8000]
@@ -39,7 +40,7 @@ class SignalAnalyzer:
         rms = np.sqrt(np.mean(signal ** 2))
         db = 20 * np.log10(max(rms, 1e-12))
 
-        thd = self.calculate_thd(spectrum, peak_idx)
+        thd = self.calculate_thd(spectrum, frequencies, fundamental_freq)
         noise = self.noise_floor(spectrum)
         octave_bands = self.octave_band_levels(spectrum, frequencies, window)
 
@@ -88,20 +89,46 @@ class SignalAnalyzer:
         bin_width = frequencies[1] - frequencies[0]
         return frequencies[idx] + offset * bin_width
 
-    def calculate_thd(self, spectrum, fundamental_idx):
-        fundamental = spectrum[fundamental_idx]
+    # Hann window: a tone's energy lies within ±2 bins of its frequency.
+    THD_LOBE_BINS = 2
+    # Background around each harmonic: bins 4..12 away on both sides (median, robust to tones).
+    THD_BACKGROUND_BINS = (4, 12)
 
+    def calculate_thd(self, spectrum, frequencies, fundamental_freq):
+        """Total harmonic distortion in %, IEC 60645-1:2017 13.5 / IEC 60268-3: RMS of all
+        harmonics up to 16 kHz (and below Nyquist) relative to the fundamental.
+
+        Each harmonic is located at k × the interpolated fundamental (not k × the peak bin,
+        which drifts by k × the bin offset) and its energy is summed over the window's main
+        lobe. The background noise in those bins is estimated from the neighbouring bins and
+        subtracted, so the many high harmonics of a low tone do not add up room noise."""
+        if len(frequencies) < 2 or fundamental_freq <= 0:
+            return 0.0
+        power = np.asarray(spectrum, dtype=float) ** 2
+        bin_width = frequencies[1] - frequencies[0]
+        lobe, (near, far) = self.THD_LOBE_BINS, self.THD_BACKGROUND_BINS
+        # Keep the background bins clear of the neighbouring harmonics' lobes.
+        far = min(far, int(fundamental_freq / bin_width) - lobe - 1)
+
+        def tone_power(frequency):
+            idx = int(round(frequency / bin_width))
+            lo, hi = max(idx - lobe, 0), min(idx + lobe + 1, len(power))
+            neighbours = np.concatenate([power[max(idx - far, 0):max(idx - near + 1, 0)],
+                                         power[idx + near:idx + far + 1]]) if far >= near else []
+            background = float(np.median(neighbours)) if len(neighbours) else 0.0
+            return max(float(np.sum(power[lo:hi])) - background * (hi - lo), 0.0)
+
+        fundamental = tone_power(fundamental_freq)
         if fundamental <= 0:
             return 0.0
 
-        harmonic_power = 0
-
-        for harmonic in range(2, 6):
-            idx = fundamental_idx * harmonic
-            if idx < len(spectrum):
-                harmonic_power += spectrum[idx] ** 2
-
-        return math.sqrt(harmonic_power) / fundamental * 100
+        top = min(THD_MAX_HARMONIC_HZ, frequencies[-1] - (lobe + 1) * bin_width)
+        harmonic_power = 0.0
+        k = 2
+        while k * fundamental_freq <= top:
+            harmonic_power += tone_power(k * fundamental_freq)
+            k += 1
+        return math.sqrt(harmonic_power / fundamental) * 100
 
     def noise_floor(self, spectrum):
-        return np.mean(spectrum)
+        return np.mean(spectrum)

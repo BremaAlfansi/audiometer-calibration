@@ -60,7 +60,7 @@ DEFAULT_TRANSDUCER = "TDH-39 / IEC 60318-3"
 
 # Minimum maximum hearing level (dB HL) an audiometer of each type must reach, air
 # conduction. None = frequency not required for that type (left blank, never 0).
-# Source: ČMI OOP-C064 (based on OIML R 104), per IEC 60645-1 edition 2001.
+# Source: IEC 60645-1:2017, Table 2 (air conduction); identical to the earlier ČMI OOP-C064 values.
 AUDIOMETER_TYPE_MAX_HL = {
     "Type 1": {125: 70, 250: 90, 500: 120, 750: 120, 1000: 120, 1500: 120,
                2000: 120, 3000: 120, 4000: 120, 6000: 110, 8000: 100},
@@ -84,10 +84,11 @@ def required_frequencies(audiometer_type):
 CALIBRATOR_CLASSES = ["LS", "1", "2"]  # IEC 60942:2017 classes
 
 # Hearing level control step (attenuator linearity): limit = min(0.3 × step size, cap).
-#   "fixed": one cap for every setting (ANSI S3.6 rule, default 1.0 dB).
+#   "fixed": one cap for every setting: IEC 60645-1:2017 8.4.3, min(0.3 × interval, 1 dB)
+#            for settings not more than 5 dB apart (default cap 1.0 dB).
 #   "level": cap by hearing level, ČMI OOP-C064 / OIML R 104: 1.5 dB (-10 to 0 dB HL),
-#            1.4 dB (0-45 dB HL), 1.2 dB (45 dB HL and above).
-# Not yet verified directly against IEC 60645-1:2017 clause 8.4.3.
+#            1.4 dB (0-45 dB HL), 1.2 dB (45 dB HL and above). NOT in IEC 60645-1:2017;
+#            kept only for comparison with older calibrations.
 STEP_RULES = ["fixed", "level"]
 DEFAULT_STEP_RULE = "fixed"
 STEP_FRACTION = 0.3
@@ -120,6 +121,30 @@ def step_limit(step_db, rule=DEFAULT_STEP_RULE, cap_db=1.0, levels=()):
     return min(STEP_FRACTION * abs(step_db), cap_db)
 
 
+# IEC 60645-1:2017 8.4.3: the accumulated deviation from attenuator linearity at any dial
+# setting shall not exceed 1.5 dB from the referenced starting point, which is the setting
+# used for calibration (13.7.2: tested at least at 1 kHz).
+ACCUMULATED_LIMIT_DB = 1.5
+
+# IEC 60645-1:2017 6.2.3, Table 3: maximum acoustic THD for air conduction, and the hearing
+# level at which it is tested (13.5): the Table 3 level or the maximum hearing level of the
+# audiometer, whichever is lower. Ranges are one-third-octave centre frequencies.
+# Values are for supra-aural earphones; circumaural and insert earphones are tested 10 dB lower.
+# (upper frequency of the range in Hz, test hearing level in dB HL)
+THD_TEST_LEVELS = [(200, 75), (400, 90), (8000, 110)]
+# Harmonics above 16 kHz need not be measured (13.5).
+THD_MAX_HARMONIC_HZ = 16000.0
+
+
+def thd_test_level(frequency, transducer_offset_db=0):
+    """Hearing level (dB HL) of the Table 3 THD test at this frequency, before the cap at the
+    audiometer maximum. `transducer_offset_db`: -10 for circumaural and insert earphones."""
+    for upper, level in THD_TEST_LEVELS:
+        if frequency <= upper:
+            return level + transducer_offset_db
+    return THD_TEST_LEVELS[-1][1] + transducer_offset_db
+
+
 # Traceability of every value in the Standard tab: (key, label, default source, default status).
 # Status: "original" = verified against the original standard text, "secondary" = verified
 # via a secondary source, "none" = not verified.
@@ -129,36 +154,53 @@ VERIFICATION_STATUSES = {
     "none": "Not verified",
 }
 
-UNVERIFIED_LIMIT_SOURCE = "Commonly published audiometer specification (not checked against IEC 60645-1:2017)"
-
 TRACE_ITEMS = [
     ("retspl", "RETSPL (dB re 20 µPa)",
      "ISO 389-1 (verified via Interacoustics AD226 manual and FORCE Technology table)", "secondary"),
     ("max_output", "Maximum hearing level per audiometer type (dB HL)",
-     "Minimum hearing level per type table, ČMI OOP-C064 (based on OIML R 104), per IEC 60645-1 "
-     "edition 2001", "secondary"),
-    ("level_low", "Acceptance limit: level 125–4000 Hz", UNVERIFIED_LIMIT_SOURCE, "none"),
-    ("level_high", "Acceptance limit: level 6000–8000 Hz", UNVERIFIED_LIMIT_SOURCE, "none"),
-    ("step", "Acceptance limit: level step (linearity)", None, "none"),  # source follows the rule
-    ("frequency", "Acceptance limit: frequency", UNVERIFIED_LIMIT_SOURCE, "none"),
-    ("thd", "Acceptance limit: total harmonic distortion", UNVERIFIED_LIMIT_SOURCE, "none"),
-    ("umax", "Umax", "Entered by the laboratory from IEC 60645-1:2017 Table 7", "none"),
+     "IEC 60645-1:2017, Table 2 (air conduction)", "original"),
+    ("level_low", "Acceptance limit: level 125–4000 Hz",
+     "IEC 60645-1:2017, 8.3 (±3.0 dB, 125 Hz to 4 kHz; tested per 13.7.1)", "original"),
+    ("level_high", "Acceptance limit: level 6000–8000 Hz",
+     "IEC 60645-1:2017, 8.3 (±5.0 dB above 4 kHz up to 16 kHz; tested per 13.7.1)", "original"),
+    ("step", "Acceptance limit: level step (linearity)", None, None),  # source and status follow the rule
+    ("accumulated", "Acceptance limit: accumulated linearity deviation",
+     "IEC 60645-1:2017, 8.4.3 (1.5 dB from the setting used for calibration; tested per 13.7.2)", "original"),
+    ("frequency", "Acceptance limit: frequency",
+     "IEC 60645-1:2017, 6.2.2 (±1 % for Type 1 and 2, ±2 % for Type 3 and 4)", "original"),
+    ("thd", "Acceptance limit: total harmonic distortion",
+     "IEC 60645-1:2017, 6.2.3 Table 3 (2.5 %, air conduction, at 75/90/110 dB HL or the maximum "
+     "if lower; tested per 13.5)", "original"),
+    ("umax", "Umax", "IEC 60645-1:2017, Table 7 (basic Umax; linearity value also used for the "
+     "accumulated deviation)", "original"),
     ("u", "Laboratory uncertainty U", "Laboratory uncertainty budget", "none"),
 ]
 
 STEP_RULE_SOURCES = {
-    "fixed": "ANSI S3.6: min(0.3 × step size, cap); default cap 1.0 dB. "
-             "Not yet verified directly against IEC 60645-1:2017 clause 8.4.3",
+    "fixed": "IEC 60645-1:2017, 8.4.3: min(0.3 × interval, 1 dB) for settings not more than 5 dB apart",
     "level": "ČMI OOP-C064 / OIML R 104: min(0.3 × step size, 1.5 / 1.4 / 1.2 dB by hearing level). "
              "Boundary rule is our conservative interpretation. "
-             "Not yet verified directly against IEC 60645-1:2017 clause 8.4.3",
+             "Not part of IEC 60645-1:2017 (8.4.3 uses one 1 dB cap)",
 }
+STEP_RULE_STATUSES = {"fixed": "original", "level": "none"}
 
 MANUAL_ENTRY_NOTE = "Entered manually by the operator (e.g. from the audiometer manual)"
+
+# IEC 60645-1:2017 6.2.2: frequency acceptance limit of fixed-frequency audiometers, by type.
+FREQUENCY_LIMIT_PCT = {"Type 1": 1.0, "Type 2": 1.0, "Type 3": 2.0, "Type 4": 2.0}
+
+# IEC 60645-1:2017 Table 7: basic maximum permitted expanded uncertainty Umax, used as the
+# default for each checked quantity (sound pressure level 125 Hz-4 kHz 0.7 dB, 5-8 kHz 1.2 dB,
+# frequency 0.5 %, THD 0.5 %, linearity of the hearing level control 0.5 dB).
+UMAX_DEFAULTS = {"level_low": 0.7, "level_high": 1.2, "step": 0.5, "frequency": 0.5, "thd": 0.5}
+
+# IEC 60645-1:2017 13.7.1: the output is demonstrated on each individual earphone.
+EARPHONE_SIDES = ["Right", "Left"]
 
 # Acceptance limits and uncertainty, one row per checked quantity.
 # limit = acceptance limit (±), u = laboratory expanded uncertainty (k = 2),
 # umax = maximum permitted expanded uncertainty from IEC 60645-1:2017 Table 7.
+# The frequency limit shown here is the Type 1/2 value; the engine uses FREQUENCY_LIMIT_PCT.
 CRITERIA = [
     ("level_low", "Level 125–4000 Hz", "dB", 3.0),
     ("level_high", "Level 6000–8000 Hz", "dB", 5.0),
@@ -187,23 +229,6 @@ CONDITION_FIELDS = [
 ]
 
 
-def standard_problems(info, criteria, tr=None):
-    """Missing traceability / condition / uncertainty data that a defensible report needs."""
-    tr = tr or _identity
-    missing = [tr(label) for key, label, _ in EQUIPMENT_FIELDS if not info.get(key)]
-    if not info.get("calibrator_valid_until"):
-        missing.append(tr("Certificate valid until"))
-    missing += [tr(label) for key, label in CONDITION_FIELDS if not info.get(key)]
-    problems = [tr("Missing: {fields}").format(fields=", ".join(missing))] if missing else []
-
-    # A traceable reference must be within its certificate on the calibration date (ISO dates compare as text).
-    valid_until, used_on = info.get("calibrator_valid_until"), info.get("calibration_date")
-    if valid_until and used_on and valid_until < used_on:
-        problems.append(tr("Calibrator certificate expired on {date}").format(date=valid_until))
-    _, uncertainty_problems = uncertainty_status(criteria, tr)
-    return problems + uncertainty_problems
-
-
 def criterion_for_level(frequency):
     return "level_low" if frequency <= 4000 else "level_high"
 
@@ -230,8 +255,29 @@ def uncertainty_status(criteria, tr=_identity):
     return not problems, problems
 
 
+# Used when no laboratory uncertainty is entered: the verdict rests on the acceptance limits alone.
+SIMPLE_DECISION_RULE = (
+    "PASS when every measured deviation is within its acceptance limit (simple acceptance). "
+    "The measurement uncertainty was not evaluated, so this is not the full IEC 60645-1:2017 "
+    "decision rule (U <= Umax)."
+)
+
+
+def uncertainty_entered(criteria):
+    """True once any laboratory uncertainty U is entered (e.g. carried by an older session)."""
+    return any(c["u"] is not None for c in criteria.values())
+
+
 def conformity_statement(summary, criteria):
-    """Overall verdict for the report, following the IEC 60645-1:2017 rule."""
+    """Overall verdict for the report.
+
+    Without uncertainty data: PASS / FAIL on the acceptance limits (simple acceptance).
+    With uncertainty data: the IEC 60645-1:2017 rule, which also needs U <= Umax.
+    """
+    if not uncertainty_entered(criteria):
+        if summary["missing"]:
+            return "INCOMPLETE", ["Not all planned test points were measured"]
+        return (FAIL if summary["failed"] else PASS), []
     ok, problems = uncertainty_status(criteria)
     if summary["missing"]:
         return "INCOMPLETE", ["Not all planned test points were measured"] + problems

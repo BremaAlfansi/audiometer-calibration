@@ -83,13 +83,15 @@ def load_session(path, engine):
         engine.set_response_correction(int(frequency), float(correction))
 
     # Version 1 files have no RETSPL / criteria: the current settings stay in place.
-    if "retspl" in data:
-        engine.set_retspl({int(f): float(v) for f, v in data["retspl"].items()})
     for key, values in data.get("criteria", {}).items():
         for field, value in values.items():
             engine.set_criterion(key, field, value)
 
     if data.get("version", 1) >= 3:
+        # Only manual RETSPL entries are stored; the rest follow the earphone preset.
+        manual_retspl = {int(f) for f in data.get("manual", {}).get("retspl", [])}
+        engine.set_retspl({int(f): float(v) for f, v in data.get("retspl", {}).items()
+                           if int(f) in manual_retspl})
         # Only manually entered maximum levels are stored; the rest follow the type preset.
         manual_max = set(data.get("manual", {}).get("max_output", []))
         for frequency in engine.IEC_FREQUENCIES:
@@ -106,8 +108,12 @@ def load_session(path, engine):
             if key.startswith("trace."):
                 engine.database.set_setting(key, value)
     else:
-        # Version 2 stored the old earphone max-output preset for every frequency: keep only
-        # values that differ from it (user entries), exactly like the database migration.
+        # Version 1/2 stored full copies of the old presets: keep only values that differ from
+        # them (user entries), exactly like the database migration, and tell the user once.
+        if "retspl" in data:
+            engine.set_retspl({int(f): float(v) for f, v in data["retspl"].items()})
+            engine.database.set_setting("manual.retspl", None)
+            engine.migrate_retspl()
         for frequency in engine.IEC_FREQUENCIES:
             engine.set_max_output(frequency, None)
         for frequency, value in data.get("max_output", {}).items():

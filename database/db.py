@@ -49,10 +49,15 @@ class CalibrationDatabase:
         "calibrator_valid_until",
         "meter_model",
         "meter_serial",
+        "meter_max_spl",
         "temperature_c",
         "humidity_pct",
         "pressure_kpa",
-        "location"
+        "location",
+        # IEC 60645-1:2017 13.7.1: one earphone per report; 10: headband static force stated
+        "earphone_side",
+        "earphone_serial",
+        "headband_force_n"
     ]
 
     def __init__(self, db_path="database/audicalpro.db"):

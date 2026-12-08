@@ -2,7 +2,7 @@ from PyQt6.QtWidgets import QFrame, QLabel, QVBoxLayout
 from PyQt6.QtCore import Qt
 
 from ui import style
-from ui.style import READING_BG, READING_FG, TEXT_MUTED, px, s
+from ui.style import READING_BG, READING_FG, TEXT_MUTED, fs, px, s
 
 
 class MetricCard(QFrame):
@@ -27,12 +27,12 @@ class MetricCard(QFrame):
         layout.setSpacing(2)
 
         title_label = QLabel(title)
-        title_label.setStyleSheet(f"font-size: {px(12 if compact else 13)}; color: {TEXT_MUTED};")
+        title_label.setStyleSheet(f"font-size: {fs(12 if compact else 13)}; color: {TEXT_MUTED};")
 
         self.value_label = QLabel("--")
         self.value_label.setAlignment(Qt.AlignmentFlag.AlignLeft)
         self.value_label.setStyleSheet(
-            f"font-size: {px(19)}; font-weight: 700; color: {READING_FG};"
+            f"font-size: {fs(19)}; font-weight: 700; color: {READING_FG};"
             " font-family: Consolas, monospace;"
         )
         self.value_label.setTextFormat(Qt.TextFormat.PlainText)

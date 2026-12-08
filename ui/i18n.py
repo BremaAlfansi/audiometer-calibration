@@ -76,7 +76,7 @@ ID = {
 
     # Device info
     "Audiometer under test": "Audiometer yang dikalibrasi",
-    "Room conditions, coupler / transducer, remarks": "Kondisi ruang, coupler / transduser, catatan",
+    "Calibrator & microphone used, room temperature / humidity, remarks": "Kalibrator & mikrofon yang dipakai, suhu / kelembapan ruang, catatan",
     "Brand": "Merek",
     "Model / Type": "Model / Tipe",
     "Serial number": "Nomor seri",
@@ -262,115 +262,51 @@ ID = {
     "Session loaded": "Sesi dimuat",
     "Session saved at {time} is loaded.": "Sesi yang disimpan pada {time} sudah dimuat.",
 
-    # Standard & equipment (IEC 60645-1:2017, ISO 389-1:2017)
-    "Standard": "Standar",
-    "Standard & Equipment": "Standar & Peralatan",
-    "Applied standards": "Standar yang diacu",
-    "Audiometer & earphone": "Audiometer & earphone",
+    # Standard (IEC 60645-1:2017, ISO 389-1:2017)
     "Audiometer type (IEC 60645-1)": "Tipe audiometer (IEC 60645-1)",
-    "Earphone / RETSPL preset": "Earphone / preset RETSPL",
-    "Coupler / ear simulator": "Coupler / ear simulator",
-    "Per frequency (Hz)": "Per frekuensi (Hz)",
-    "RETSPL (dB)": "RETSPL (dB)",
-    "Max output (dB HL)": "Output maks. (dB HL)",
-    "RETSPL: reference equivalent threshold sound pressure level (dB re 20 µPa) from "
-    "ISO 389-1 for the earphone and coupler used.\n"
-    "Expected level in the coupler = dial setting (dB HL) + RETSPL.\n"
-    "Max output: minimum maximum hearing level the audiometer type must reach (dB HL); "
-    "blank = not required for this type. Enter the value from the audiometer manual if needed; "
-    "it caps the test levels.\n"
-    "Italic values were entered manually. Double-click to edit; clear a max output to "
-    "return to the type preset.":
-        "RETSPL: reference equivalent threshold sound pressure level (dB re 20 µPa) dari "
-        "ISO 389-1 untuk earphone dan coupler yang dipakai.\n"
-        "Level yang diharapkan di coupler = setelan dial (dB HL) + RETSPL.\n"
-        "Output maks.: hearing level maksimum minimum yang wajib dicapai tipe audiometer (dB HL); "
-        "kosong = tidak diwajibkan untuk tipe ini. Isi dari manual audiometer bila perlu; "
-        "nilai ini membatasi level uji.\n"
-        "Nilai bercetak miring diisi manual. Klik dua kali untuk mengubah; kosongkan output maks. "
-        "untuk kembali ke preset tipe.",
-    "RETSPL (dB re 20 µPa)": "RETSPL (dB re 20 µPa)",
-    "RETSPL and maximum hearing level": "RETSPL dan hearing level maksimum",
-    "Reset RETSPL to earphone preset": "Kembalikan RETSPL ke preset earphone",
-    "Reset max output to type preset": "Kembalikan output maks. ke preset tipe",
-    "Frequencies available on the audiometer (Hz)": "Frekuensi yang tersedia di audiometer (Hz)",
-    "Required frequencies of the selected type are always tested.\n"
-    "Tick other frequencies the audiometer provides to test them too; "
-    "unticked ones are reported as not required for this type.":
-        "Frekuensi wajib untuk tipe yang dipilih selalu diuji.\n"
-        "Centang frekuensi lain yang tersedia di audiometer agar ikut diuji; "
-        "yang tidak dicentang dilaporkan sebagai tidak diwajibkan untuk tipe ini.",
-    "Required for {type}": "Wajib untuk {type}",
-    "Not required for {type}": "Tidak diwajibkan untuk {type}",
-    "Maximum hearing level per audiometer type (dB HL)": "Hearing level maksimum per tipe audiometer (dB HL)",
-    "Level step limit rule": "Aturan batas langkah level",
-    "ANSI S3.6: min(0.3 × step, cap from the table above)": "ANSI S3.6: min(0.3 × langkah, cap dari tabel di atas)",
-    "ČMI OOP-C064 / OIML R 104: min(0.3 × step, 1.5 / 1.4 / 1.2 dB by level)":
-        "ČMI OOP-C064 / OIML R 104: min(0.3 × langkah, 1.5 / 1.4 / 1.2 dB menurut level)",
-    "Not yet verified directly against IEC 60645-1:2017 clause 8.4.3":
-        "Belum diverifikasi langsung ke IEC 60645-1:2017 Klausul 8.4.3",
-    "Acceptance limit here = cap of the ANSI S3.6 rule; the limit applied to each step is min(0.3 × step, cap).":
-        "Batas penerimaan di sini = cap aturan ANSI S3.6; batas yang dipakai per langkah adalah "
-        "min(0.3 × langkah, cap).",
-    "Traceability of values": "Ketertelusuran nilai",
-    "Source and verification status of each value; both are printed in the report. "
-    "Double-click a source to edit it.":
-        "Sumber dan status verifikasi tiap nilai; keduanya tercetak di laporan. "
-        "Klik dua kali sumber untuk mengubahnya.",
-    "Value": "Nilai",
-    "Source": "Sumber",
-    "Verification status": "Status verifikasi",
-    "Verified (original standard)": "Terverifikasi (standar asli)",
-    "Verified via secondary source": "Terverifikasi via sumber sekunder",
-    "Not verified": "Belum diverifikasi",
-    "Entered manually by the operator (e.g. from the audiometer manual)":
-        "Diisi manual oleh operator (mis. dari manual audiometer)",
-    "Acceptance limit: level 125–4000 Hz": "Batas penerimaan: level 125–4000 Hz",
-    "Acceptance limit: level 6000–8000 Hz": "Batas penerimaan: level 6000–8000 Hz",
-    "Acceptance limit: level step (linearity)": "Batas penerimaan: langkah level (linearitas)",
-    "Acceptance limit: frequency": "Batas penerimaan: frekuensi",
-    "Acceptance limit: total harmonic distortion": "Batas penerimaan: distorsi harmonik total",
-    "Umax": "Umax",
-    "Laboratory uncertainty U": "Ketidakpastian lab U",
-    "Enter the maximum dial setting in dB HL between 20 and 130.":
-        "Isi setelan dial maksimum dalam dB HL antara 20 dan 130.",
+    "Max hearing level": "Hearing level maks.",
+    "Maximum hearing level per frequency": "Hearing level maksimum per frekuensi",
+    "Max output": "Output maks.",
+    "Target {target:.1f} dB SPL is above the measuring chain maximum of {limit:.1f} dB SPL. "
+    "The reading may clip or the microphone may be overloaded.":
+        "Target {target:.1f} dB SPL melebihi batas maksimum rantai ukur {limit:.1f} dB SPL. "
+        "Pembacaan bisa terpotong (clipping) atau mikrofon bisa kelebihan beban.",
+    "Above measuring chain maximum": "Melebihi batas rantai ukur",
+    "Save this result anyway?": "Tetap simpan hasil ini?",
+    "Settings updated": "Pengaturan diperbarui",
+    "Values stored by an earlier version were updated to the corrected presets:":
+        "Nilai yang tersimpan dari versi sebelumnya diperbarui ke preset yang sudah dikoreksi:",
+    "{name} {freq} Hz: {old} kept (marked as manual entry)":
+        "{name} {freq} Hz: {old} dipertahankan (ditandai sebagai isian manual)",
+    "blank (not required)": "kosong (tidak diwajibkan)",
     "Level step (linearity)": "Langkah level (linearitas)",
     "Level step": "Langkah level",
+    "Accumulated deviation": "Deviasi akumulatif",
+    "from": "dari",
+    "info only": "info saja",
+    "Right": "Kanan",
+    "Left": "Kiri",
+    "Earphone": "Earphone",
+    "Earphone measured": "Earphone yang diukur",
+    "Earphone measured (right / left)": "Earphone yang diukur (kanan / kiri)",
+    "Earphone serial number": "Nomor seri earphone",
+    "Headband static force (N)": "Gaya statis headband (N)",
+    "e.g. 4.5 (measured with a force gauge)": "mis. 4.5 (diukur dengan force gauge)",
+    "Headband static force not stated (IEC 60645-1:2017 clause 10)":
+        "Gaya statis headband belum diisi (IEC 60645-1:2017 klausul 10)",
+    "IEC 60645-1:2017 13.7.1: the output is checked on each earphone separately.\n"
+    "Measure the right earphone, export the report and save the session; then start a new\n"
+    "calibration for the left earphone. The side is printed in the report and its file name.":
+        "IEC 60645-1:2017 13.7.1: output diperiksa untuk tiap earphone secara terpisah.\n"
+        "Ukur earphone kanan, ekspor laporan dan simpan sesi; lalu mulai kalibrasi baru\n"
+        "untuk earphone kiri. Sisi earphone tercetak di laporan dan nama filenya.",
+    "THD at the IEC 60645-1 Table 3 level per frequency": "THD di level Tabel 3 IEC 60645-1 per frekuensi",
     "Step error (dB)": "Galat langkah (dB)",
     "Output level": "Level output",
     "Linearity": "Linearitas",
-    "Enter a RETSPL in dB between −20 and 80.": "Isi RETSPL dalam dB antara −20 dan 80.",
-    "Reference equipment (traceability)": "Peralatan referensi (ketertelusuran)",
-    "Sound calibrator (model)": "Kalibrator akustik (model)",
-    "e.g. B&K 4231": "mis. B&K 4231",
-    "Calibrator class (IEC 60942)": "Kelas kalibrator (IEC 60942)",
-    "Calibrator serial number": "Nomor seri kalibrator",
-    "Calibrator certificate no.": "No. sertifikat kalibrator",
-    "traceable calibration certificate": "sertifikat kalibrasi tertelusur",
-    "Certificate valid until": "Sertifikat berlaku sampai",
-    "Sound level meter / microphone (model)": "Sound level meter / mikrofon (model)",
-    "e.g. class 1 per IEC 61672-1": "mis. kelas 1 menurut IEC 61672-1",
-    "Meter / microphone serial number": "Nomor seri meter / mikrofon",
-    "Environmental conditions": "Kondisi lingkungan",
-    "Temperature (°C)": "Suhu (°C)",
-    "Relative humidity (%)": "Kelembapan relatif (%)",
-    "Static pressure (kPa)": "Tekanan udara (kPa)",
-    "Location": "Lokasi",
-    "Room / laboratory": "Ruang / laboratorium",
-    "Acceptance limits & uncertainty (k = 2)": "Batas penerimaan & ketidakpastian (k = 2)",
-    "Enter U from your uncertainty budget and Umax from IEC 60645-1:2017 Table 7.":
-        "Isi U dari anggaran ketidakpastian Anda dan Umax dari IEC 60645-1:2017 Tabel 7.",
-    "Quantity": "Besaran",
-    "Acceptance limit (±)": "Batas penerimaan (±)",
-    "Lab uncertainty U": "Ketidakpastian lab U",
-    "Umax (Table 7)": "Umax (Tabel 7)",
     "Level 125–4000 Hz": "Level 125–4000 Hz",
     "Level 6000–8000 Hz": "Level 6000–8000 Hz",
     "Total harmonic distortion": "Distorsi harmonik total",
-    "Enter a positive number.": "Isi angka positif.",
-    "Standard settings complete.": "Pengaturan standar lengkap.",
-    "Missing: {fields}": "Belum diisi: {fields}",
-    "Calibrator certificate expired on {date}": "Sertifikat kalibrator kedaluwarsa pada {date}",
     "{quantity}: laboratory uncertainty U not entered": "{quantity}: ketidakpastian lab U belum diisi",
     "{quantity}: Umax (IEC 60645-1:2017 Table 7) not entered":
         "{quantity}: Umax (IEC 60645-1:2017 Tabel 7) belum diisi",
@@ -387,3 +323,55 @@ ID = {
     "{n} test point(s) FAIL — retake them or note the reason":
         "{n} titik uji FAIL — ukur ulang atau catat alasannya",
 }
+
+
+
+# How to tell the audiometer type (shown by the ⓘ next to it). Frequencies and levels follow
+# AUDIOMETER_TYPE_MAX_HL in core/standards.py.
+TYPE_HELP = (
+    "<b>How do I find the audiometer type?</b>"
+    "<ol>"
+    "<li>Look at the label on the back or bottom of the audiometer, or the <i>Technical "
+    "specifications</i> page of its manual. It usually says <i>IEC 60645-1 Type 1/2/3/4</i> "
+    "(sometimes <i>ANSI S3.6 Type</i>).</li>"
+    "<li>Not written anywhere? Match the audiometer with the table below.</li>"
+    "</ol>"
+    "<table cellspacing='0' cellpadding='4' border='1'>"
+    "<tr><th>Type</th><th>Use</th><th>Frequencies</th><th>Max at 1 kHz</th><th>Features</th></tr>"
+    "<tr><td>1</td><td>Advanced diagnostic</td><td>125–8000 Hz, incl. 750 and 1500 Hz</td>"
+    "<td>≥ 120 dB HL</td><td>Earphones + bone vibrator, masking, speech and extra tests</td></tr>"
+    "<tr><td>2</td><td>Clinical diagnostic</td><td>125–8000 Hz</td>"
+    "<td>≥ 110 dB HL</td><td>Earphones + bone vibrator, masking</td></tr>"
+    "<tr><td>3</td><td>Basic diagnostic</td><td>250–8000 Hz</td>"
+    "<td>≥ 100 dB HL</td><td>Earphones + bone vibrator</td></tr>"
+    "<tr><td>4</td><td>Screening</td><td>250–6000 Hz</td>"
+    "<td>≥ 70 dB HL</td><td>Earphones only, no bone vibrator</td></tr>"
+    "</table>"
+    "<p><b>Still unsure?</b> Choose the lower type. A type higher than the audiometer makes the "
+    "maximum level points FAIL, because the audiometer cannot reach them.</p>"
+    "<p>The type sets which frequencies are tested and the maximum hearing level that is checked.</p>"
+)
+
+ID[TYPE_HELP] = (
+    "<b>Bagaimana cara mengetahui tipe audiometer?</b>"
+    "<ol>"
+    "<li>Lihat label di bagian belakang atau bawah audiometer, atau halaman <i>Technical "
+    "specifications</i> di manualnya. Biasanya tertulis <i>IEC 60645-1 Type 1/2/3/4</i> "
+    "(kadang <i>ANSI S3.6 Type</i>).</li>"
+    "<li>Tidak tertulis? Cocokkan audiometer dengan tabel di bawah.</li>"
+    "</ol>"
+    "<table cellspacing='0' cellpadding='4' border='1'>"
+    "<tr><th>Tipe</th><th>Kegunaan</th><th>Frekuensi</th><th>Maks. di 1 kHz</th><th>Fitur</th></tr>"
+    "<tr><td>1</td><td>Diagnostik lanjut</td><td>125–8000 Hz, termasuk 750 dan 1500 Hz</td>"
+    "<td>≥ 120 dB HL</td><td>Headphone + bone vibrator, masking, tes wicara dan tes tambahan</td></tr>"
+    "<tr><td>2</td><td>Diagnostik klinis</td><td>125–8000 Hz</td>"
+    "<td>≥ 110 dB HL</td><td>Headphone + bone vibrator, masking</td></tr>"
+    "<tr><td>3</td><td>Diagnostik dasar</td><td>250–8000 Hz</td>"
+    "<td>≥ 100 dB HL</td><td>Headphone + bone vibrator</td></tr>"
+    "<tr><td>4</td><td>Skrining</td><td>250–6000 Hz</td>"
+    "<td>≥ 70 dB HL</td><td>Hanya headphone, tanpa bone vibrator</td></tr>"
+    "</table>"
+    "<p><b>Masih ragu?</b> Pilih tipe yang lebih rendah. Tipe yang lebih tinggi dari audiometernya "
+    "membuat titik level maksimum FAIL, karena audiometer tidak sanggup mencapainya.</p>"
+    "<p>Tipe menentukan frekuensi yang diuji dan hearing level maksimum yang dicek.</p>"
+)

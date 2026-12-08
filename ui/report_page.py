@@ -76,7 +76,9 @@ class ReportPage(QWidget):
         # One row per test: output level at every frequency, linearity at 1 kHz per dial setting.
         self.point_tables = {}
         for test, title in [("output", tr("Output level (70 dB HL or maximum output)")),
-                            ("linearity", tr("Hearing level control linearity at 1 kHz"))]:
+                            ("linearity", tr("Hearing level control linearity at 1 kHz")),
+                            ("max_output", tr("Maximum hearing level per frequency")),
+                            ("thd", tr("THD at the IEC 60645-1 Table 3 level per frequency"))]:
             label = QLabel(title)
             label.setObjectName("caption")
             root.addWidget(label)
@@ -91,7 +93,7 @@ class ReportPage(QWidget):
             setup_table(table)
             root.addWidget(table)
             self.point_tables[test] = table
-        self.points = {"output": [], "linearity": []}
+        self.points = {"output": [], "linearity": [], "max_output": [], "thd": []}
         root.addStretch(1)
 
         buttons = QHBoxLayout()
@@ -138,6 +140,7 @@ class ReportPage(QWidget):
         device = " ".join(v for v in [info["brand"], info["model"]] if v) or "—"
         self.device_label.setText(
             f"{device}   ·   S/N {info['serial_number'] or '—'}   ·   "
+            f"{tr('Earphone')}: {tr(info['earphone_side']) if info['earphone_side'] else '—'}   ·   "
             f"{info['technician'] or '—'}   ·   {info['calibration_date'] or '—'}"
         )
 
@@ -159,13 +162,14 @@ class ReportPage(QWidget):
             banner(self.warning_banner, "ok", tr("Data complete. Ready to export."))
 
         coverage = data["coverage"]
-        self.points = {"output": data["output_points"], "linearity": data["linearity_points"]}
+        self.points = {"output": data["output_points"], "linearity": data["linearity_points"],
+                       "max_output": data["max_points"], "thd": data["thd_points"]}
         for test, points in self.points.items():
             table = self.point_tables[test]
             table.setColumnCount(len(points))
             # Output: one column per frequency. Linearity: one column per dial setting at 1 kHz.
             table.setHorizontalHeaderLabels([
-                f"{f} Hz" if test == "output" else f"{level:.0f}" for f, level in points
+                f"{level:.0f}" if test == "linearity" else f"{f} Hz" for f, level in points
             ])
             for col, (f, level) in enumerate(points):
                 result = coverage[(f, level)]
@@ -175,9 +179,12 @@ class ReportPage(QWidget):
                 else:
                     status = result["overall_status"]
                     # Linearity has many narrow columns: a mark instead of the word.
-                    item = status_item(status, None if test == "output" else ("✓" if status == "PASS" else "✗"))
-                    item.setToolTip(f"{f} Hz · {level:.0f} dB HL → {result['calibrated_db']:.1f} dB SPL "
-                                    f"({result['level_deviation_db']:+.1f} dB)")
+                    item = status_item(status, None if test != "linearity" else ("✓" if status == "PASS" else "✗"))
+                    tip = (f"{f} Hz · {level:.0f} dB HL → {result['calibrated_db']:.1f} dB SPL "
+                           f"({result['level_deviation_db']:+.1f} dB)")
+                    if test == "thd":
+                        tip += f" · THD {result['thd']:.2f} %"
+                    item.setToolTip(tip)
                 table.setItem(0, col, item)
             fit_table_height(table)
 

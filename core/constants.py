@@ -50,3 +50,5 @@ MIN_TONE_PROMINENCE_DB = 30.0
 
 PASS = "PASS"
 FAIL = "FAIL"
+# A quantity measured at a point where the standard does not judge it (shown for information).
+NOT_JUDGED = "—"

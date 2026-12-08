@@ -1,12 +1,13 @@
 import csv
 
 from core.constants import (
+    IEC_FREQUENCIES,
     REFERENCE_FREQUENCY,
     LEVEL_RESOLUTION_DB
 )
 from core.standards import (
-    CRITERIA, CONFORMITY_RULE, EQUIPMENT_FIELDS, CONDITION_FIELDS, VERIFICATION_STATUSES,
-    STEP_RULE_SOURCES, STEP_LEVEL_RULE_NOTE
+    CRITERIA, CONFORMITY_RULE, SIMPLE_DECISION_RULE, EQUIPMENT_FIELDS, CONDITION_FIELDS, VERIFICATION_STATUSES,
+    STEP_RULE_SOURCES, STEP_LEVEL_RULE_NOTE, criterion_for_level
 )
 from reports.report_data import report_warnings
 
@@ -16,6 +17,9 @@ DEVICE_LABELS = [
     ("serial_number", "Serial number"),
     ("audiometer_type", "Audiometer type (IEC 60645-1)"),
     ("transducer", "Earphone"),
+    ("earphone_side", "Earphone measured (right / left)"),
+    ("earphone_serial", "Earphone serial number"),
+    ("headband_force_n", "Headband static force (N)"),
     ("coupler", "Coupler / ear simulator"),
     ("calibration_date", "Calibration date"),
     ("technician", "Technician"),
@@ -55,12 +59,31 @@ RESULT_HEADER = [
     "Step error (dB)",
     "Step limit (+/- dB)",
     "Step Status",
+    "Accumulated deviation (dB)",
+    "Accumulated limit (+/- dB)",
+    "Accumulated Status",
     "Measured Frequency (Hz)",
     "Frequency Status",
     "THD (%)",
     "THD Status",
     "Overall",
     "Saved at"
+]
+
+
+MAX_HEADER = [
+    "Frequency (Hz)",
+    "MaxHL (dB HL)",
+    "Required >= (dB SPL)",
+    "Measured (dB SPL)",
+    "Margin (dB)",
+    "Max Status",
+    "Measured Frequency (Hz)",
+    "Frequency Status",
+    "THD (%)",
+    "THD Status",
+    "Overall",
+    "Target above measuring chain maximum"
 ]
 
 
@@ -83,6 +106,9 @@ def result_row(r):
         "" if r.get("step_error_db") is None else f"{r['step_error_db']:+.1f}",
         "" if r.get("step_limit_db") is None else f"{r['step_limit_db']:.1f}",
         r.get("step_status", ""),
+        "" if r.get("accumulated_deviation_db") is None else f"{r['accumulated_deviation_db']:+.1f}",
+        "" if r.get("accumulated_limit_db") is None else f"{r['accumulated_limit_db']:.1f}",
+        r.get("accumulated_status", ""),
         f"{r['measured_frequency']:.1f}",
         r["frequency_status"],
         f"{r['thd']:.2f}",
@@ -108,26 +134,32 @@ def report_rows(data):
         rows.append([designation, title, use])
     rows.append([])
 
-    rows.append(["REFERENCE EQUIPMENT (TRACEABILITY) AND CONDITIONS"])
-    for key, label, _ in EQUIPMENT_FIELDS:
-        rows.append([label, info.get(key, "")])
-    rows.append(["Calibrator class (IEC 60942)", info.get("calibrator_class", "")])
-    rows.append(["Calibrator certificate valid until", info.get("calibrator_valid_until", "")])
-    for key, label in CONDITION_FIELDS:
-        rows.append([label, info.get(key, "")])
-    rows.append(["Location", info.get("location", "")])
+    rows.append(["REFERENCE EQUIPMENT AND CONDITIONS"])
+    # Only what was recorded (older sessions may carry these); otherwise they are in the notes.
+    recorded = [(label, info.get(key)) for key, label, _ in EQUIPMENT_FIELDS] + [
+        ("Calibrator certificate valid until", info.get("calibrator_valid_until"))] + [
+        (label, info.get(key)) for key, label in CONDITION_FIELDS] + [
+        ("Location", info.get("location")),
+        ("Max SPL of microphone / measuring chain (dB SPL)", info.get("meter_max_spl"))]
+    recorded = [[label, value] for label, value in recorded if value]
+    rows.extend(recorded or [["Calibrator, measuring chain and room conditions", "see Notes"]])
     rows.append([])
 
-    rows.append(["ACCEPTANCE LIMITS AND UNCERTAINTY (k = 2)"])
-    rows.append(["Quantity", "Unit", "Acceptance limit (+/-)", "Lab uncertainty U", "Umax (IEC 60645-1:2017 Table 7)"])
+    with_u = data["uncertainty_entered"]
+    rows.append(["ACCEPTANCE LIMITS AND UNCERTAINTY (k = 2)" if with_u else "ACCEPTANCE LIMITS"])
+    if with_u:
+        rows.append(["Quantity", "Unit", "Acceptance limit (+/-)", "Lab uncertainty U",
+                     "Umax (IEC 60645-1:2017 Table 7)"])
+    else:
+        rows.append(["Quantity", "Unit", "Acceptance limit (+/-)"])
     for key, label, unit, _ in CRITERIA:
         c = data["criteria"][key]
-        rows.append([label, unit, number(c["limit"]), number(c["u"]), number(c["umax"])])
+        rows.append([label, unit, number(c["limit"])] + ([number(c["u"]), number(c["umax"])] if with_u else []))
     rows.append(["Level step limit rule", data["step_rule"],
                  STEP_RULE_SOURCES[data["step_rule"]]])
     if data["step_rule"] == "level":
         rows.append(["Level step boundary rule", STEP_LEVEL_RULE_NOTE])
-    rows.append(["Decision rule", CONFORMITY_RULE])
+    rows.append(["Decision rule", CONFORMITY_RULE if with_u else SIMPLE_DECISION_RULE])
     rows.append(["Calibration (1 kHz)", f"corrected level equals calibrator level ({LEVEL_RESOLUTION_DB:g} dB resolution)"])
     rows.append([])
 
@@ -135,8 +167,9 @@ def report_rows(data):
     rows.append(["Value", "Source", "Verification status"])
     for trace in data["traceability"].values():
         rows.append([trace["label"], trace["source"], VERIFICATION_STATUSES.get(trace["status"], trace["status"])])
-    rows.append(["* = entered manually by the operator (e.g. from the audiometer manual), not covered by the "
-                 "source above"])
+    if data["manual"]["retspl"] or data["manual"]["max_output"]:
+        rows.append(["* = entered manually by the operator (e.g. from the audiometer manual), not covered by the "
+                     "source above"])
     rows.append([])
 
     rows.append([f"REFERENCE CALIBRATION ({REFERENCE_FREQUENCY} Hz, ACOUSTIC CALIBRATOR)"])
@@ -177,8 +210,12 @@ def report_rows(data):
     sections = [
         ("MEASUREMENT RESULTS - OUTPUT LEVEL (70 dB HL or maximum output)",
          sorted(data["output_points"] + [(f, None) for f in data["not_tested"]])),
-        (f"MEASUREMENT RESULTS - HEARING LEVEL CONTROL LINEARITY ({data['linearity_frequency']} Hz, 5 dB steps)",
+        (f"MEASUREMENT RESULTS - HEARING LEVEL CONTROL LINEARITY ({data['linearity_frequency']} Hz, 5 dB steps; "
+         f"accumulated deviation from {data['linearity_reference_db']:.0f} dB HL, limit 1.5 dB)",
          data["linearity_points"]),
+        ("MEASUREMENT RESULTS - TOTAL HARMONIC DISTORTION (IEC 60645-1:2017 Table 3: 75 / 90 / 110 dB HL "
+         "or the maximum if lower; THD is judged only at these points)",
+         data["thd_points"]),
     ]
     for title, points in sections:
         rows.append([title])
@@ -191,6 +228,29 @@ def report_rows(data):
             rows.append([f, f"{level:.0f}"] + [""] * (len(RESULT_HEADER) - 4) + ["MISSING", ""]
                         if r is None else result_row(r))
         rows.append([])
+
+    # Maximum hearing level: PASS when measured SPL >= RETSPL + MaxHL - level tolerance.
+    rows.append(["MEASUREMENT RESULTS - MAXIMUM HEARING LEVEL (measured SPL >= RETSPL + MaxHL - level tolerance)"])
+    rows.append(MAX_HEADER)
+    planned = dict(data["max_points"])
+    meter_max = data["meter_max_spl"]
+    for f in IEC_FREQUENCIES:
+        if f not in planned:
+            rows.append([f, not_required])
+            continue
+        level = planned[f]
+        required = data["retspl"][f] + level - data["criteria"][criterion_for_level(f)]["limit"]
+        target = level + data["retspl"][f]
+        over = "yes" if meter_max is not None and target > meter_max else ""
+        max_text = f"{level:.0f}" + ("*" if f in manual["max_output"] else "")
+        r = data["coverage"].get((f, level))
+        if r is None:
+            rows.append([f, max_text, f"{required:.1f}", "", "", "", "", "", "", "", "MISSING", over])
+            continue
+        rows.append([f, max_text, f"{required:.1f}", f"{r['calibrated_db']:.2f}", f"{r['max_margin_db']:+.1f}",
+                     r["max_status"], f"{r['measured_frequency']:.1f}", r["frequency_status"],
+                     f"{r['thd']:.2f}", r["thd_status"], r["overall_status"], over])
+    rows.append([])
 
     summary = data["summary"]
     rows.append(["SUMMARY"])

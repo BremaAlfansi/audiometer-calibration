@@ -2,12 +2,15 @@ import re
 from datetime import date, datetime
 
 from core.constants import IEC_FREQUENCIES, LINEARITY_FREQUENCY
-from core.standards import STANDARDS, conformity_statement, standard_problems
+from core.standards import (
+    STANDARDS, TRANSDUCERS, DEFAULT_TRANSDUCER, conformity_statement, uncertainty_entered, uncertainty_status
+)
 
 REQUIRED_DEVICE_FIELDS = {
     "brand": "Brand",
     "model": "Model / Type",
     "serial_number": "Serial number",
+    "earphone_side": "Earphone measured (right / left)",
     "technician": "Technician"
 }
 
@@ -20,6 +23,10 @@ def collect_report_data(engine):
     point = engine.get_reference_point()
     corrections = engine.get_response_corrections()
     info = engine.database.get_device_info()
+    # The fixed configuration (no settings tab): blank fields mean the defaults.
+    info["audiometer_type"] = engine.get_audiometer_type()
+    info["transducer"] = info["transducer"] if info["transducer"] in TRANSDUCERS else DEFAULT_TRANSDUCER
+    info["coupler"] = info["coupler"] or TRANSDUCERS[info["transducer"]]["coupler"]
     criteria = engine.get_criteria()
     summary = engine.summary()
     verdict, verdict_reasons = conformity_statement(summary, criteria)
@@ -30,8 +37,9 @@ def collect_report_data(engine):
         "standards": STANDARDS,
         "criteria": criteria,
         "retspl": engine.get_retspl(),
-        # IEC 60645-1:2017 verdict: PASS, FAIL, INCOMPLETE or NOT DEMONSTRATED (U > Umax / not set).
+        # PASS, FAIL or INCOMPLETE; NOT DEMONSTRATED only when uncertainty data is entered and U > Umax.
         "conformity": verdict,
+        "uncertainty_entered": uncertainty_entered(criteria),
         "conformity_reasons": verdict_reasons,
         "reference_point": point,
         # Per-frequency corrections; total is None until the 1 kHz calibration exists.
@@ -51,6 +59,11 @@ def collect_report_data(engine):
         # Planned points per test: output level at every frequency, linearity at 1 kHz.
         "output_points": [(f, level) for f, level, tests in engine.test_plan() if "output" in tests],
         "linearity_points": [(f, level) for f, level, tests in engine.test_plan() if "linearity" in tests],
+        "max_points": [(f, level) for f, level, tests in engine.test_plan() if "max_output" in tests],
+        # THD at the IEC 60645-1:2017 Table 3 level (or the maximum, if lower), one per frequency.
+        "thd_points": [(f, level) for f, level, tests in engine.test_plan() if "thd" in tests],
+        "linearity_reference_db": engine.linearity_reference_level(),
+        "meter_max_spl": engine.meter_max_spl(),
         "linearity_frequency": LINEARITY_FREQUENCY,
         "audiometer_type": engine.get_audiometer_type(),
         # Not required for the type and not available on the audiometer: reported as such,
@@ -82,6 +95,8 @@ def report_file_name(engine, extension, kind="Report"):
         kind,
         file_slug(f"{info['brand']} {info['model']}"),
         serial,
+        # One report per earphone (IEC 60645-1:2017 13.7.1): the side keeps the two apart.
+        file_slug(info.get("earphone_side", "")),
         info["report_date"] or date.today().isoformat(),
         result if kind == "Report" else datetime.now().strftime("%H%M"),
     ]
@@ -112,7 +127,11 @@ def report_warnings(data, tr=_identity):
         warnings.append(tr("Device information incomplete: {fields}").format(
             fields=", ".join(tr(f) for f in missing_fields)))
 
-    warnings.extend(standard_problems(data["device_info"], data["criteria"], tr))
+    if data["uncertainty_entered"]:
+        warnings.extend(uncertainty_status(data["criteria"], tr)[1])
+
+    if not data["device_info"].get("headband_force_n"):
+        warnings.append(tr("Headband static force not stated (IEC 60645-1:2017 clause 10)"))
 
     if data["reference_point"] is None:
         warnings.append(tr("Not calibrated: no 1 kHz calibrator measurement"))

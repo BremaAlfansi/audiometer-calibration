@@ -1,6 +1,6 @@
 from PyQt6.QtCore import Qt, QLocale
 from PyQt6.QtGui import QColor, QDoubleValidator
-from PyQt6.QtWidgets import QTableWidgetItem, QLabel, QStyledItemDelegate
+from PyQt6.QtWidgets import QTableWidgetItem, QLabel, QStyledItemDelegate, QToolTip
 
 from core.constants import PASS, FAIL
 from ui.i18n import tr
@@ -64,16 +64,25 @@ def px(value):
     return f"{s(value)}px"
 
 
+def fs(value):
+    """Font size for style sheets, in points (1 px = 0.75 pt at 96 dpi), not pixels.
+
+    A pixel font size leaves QFont.pointSize() at -1, and Qt then warns
+    "QFont::setPointSize: Point size <= 0 (-1)" whenever a combo box opens its list.
+    """
+    return f"{value * SCALE * 0.75:.2f}pt"
+
+
 def app_stylesheet():
     return f"""
-QWidget {{ font-size: {px(15)}; color: {TEXT}; }}
-QLabel#pageTitle {{ font-size: {px(22)}; font-weight: 700; }}
-QLabel#sectionTitle {{ font-size: {px(16)}; font-weight: 600; }}
-QLabel#caption {{ font-size: {px(13)}; color: {TEXT_MUTED}; }}
-QLabel#info {{ color: {INPUT_BORDER}; font-size: {px(16)}; font-weight: 700; }}
-QTabBar::tab {{ font-size: {px(15)}; padding: {px(8)} {px(16)}; }}
+QWidget {{ font-size: {fs(15)}; color: {TEXT}; }}
+QLabel#pageTitle {{ font-size: {fs(22)}; font-weight: 700; }}
+QLabel#sectionTitle {{ font-size: {fs(16)}; font-weight: 600; }}
+QLabel#caption {{ font-size: {fs(13)}; color: {TEXT_MUTED}; }}
+QLabel#info {{ color: {INPUT_BORDER}; font-size: {fs(16)}; font-weight: 700; }}
+QTabBar::tab {{ font-size: {fs(15)}; padding: {px(8)} {px(16)}; }}
 QTabBar::tab:selected {{ font-weight: 700; }}
-QGroupBox {{ font-size: {px(16)}; font-weight: 600; border: 1px solid rgba(255,255,255,0.14);
+QGroupBox {{ font-size: {fs(16)}; font-weight: 600; border: 1px solid rgba(255,255,255,0.14);
             border-radius: 8px; margin-top: {px(12)}; padding: {px(12)} {px(10)} {px(10)} {px(10)}; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; }}
 QPushButton {{ background: #243746; color: {TEXT}; padding: {px(8)} {px(16)}; border-radius: 6px; }}
@@ -88,11 +97,11 @@ QLineEdit:read-only {{ background: {READING_BG}; color: {READING_FG};
                       border: 1px dashed #3a8a83; }}
 QLabel#reading {{ background: {READING_BG}; color: {READING_FG};
                  border: 1px dashed #3a8a83; border-radius: 5px; padding: {px(6)} {px(8)};
-                 font-family: Consolas, monospace; font-size: {px(17)}; font-weight: 600; }}
-QTableWidget {{ background: #0b1220; color: {TEXT}; gridline-color: #253241; font-size: {px(15)}; }}
+                 font-family: Consolas, monospace; font-size: {fs(17)}; font-weight: 600; }}
+QTableWidget {{ background: #0b1220; color: {TEXT}; gridline-color: #253241; font-size: {fs(15)}; }}
 QHeaderView::section {{ background: #172231; color: {TEXT}; padding: {px(7)};
-                       font-weight: 700; font-size: {px(14)}; border: none; }}
-QToolTip {{ font-size: {px(14)}; color: #0b1220; background: #f2f6fa; padding: 6px; }}
+                       font-weight: 700; font-size: {fs(14)}; border: none; }}
+QToolTip {{ font-size: {fs(14)}; color: #0b1220; background: #f2f6fa; padding: 6px; }}
 """
 
 
@@ -176,17 +185,26 @@ def banner(label: QLabel, kind, text):
     label.setText(text)
     label.setWordWrap(True)
     label.setStyleSheet(
-        f"background:{bg}; color:{fg}; border-radius:5px; padding:{px(8)} {px(10)}; font-size:{px(14)};"
+        f"background:{bg}; color:{fg}; border-radius:5px; padding:{px(8)} {px(10)}; font-size:{fs(14)};"
     )
 
 
+class InfoIcon(QLabel):
+    """Small ⓘ that keeps long explanations out of the layout: shown on hover or on click."""
+
+    def __init__(self, tooltip):
+        super().__init__("ⓘ")
+        self.setObjectName("info")
+        self.setToolTip(tooltip)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mousePressEvent(self, event):
+        # Many users click rather than hover; show the same text right away.
+        QToolTip.showText(event.globalPosition().toPoint(), self.toolTip(), self)
+
+
 def info_icon(tooltip):
-    """Small ⓘ that keeps long explanations out of the layout until hovered."""
-    label = QLabel("ⓘ")
-    label.setObjectName("info")
-    label.setToolTip(tooltip)
-    label.setCursor(Qt.CursorShape.WhatsThisCursor)
-    return label
+    return InfoIcon(tooltip)
 
 
 def fit_table_height(table):

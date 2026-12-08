@@ -1,4 +1,4 @@
-from PyQt6.QtCore import QTimer, pyqtSignal
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QWidget,
     QVBoxLayout,
@@ -57,6 +57,9 @@ class LivePanel(QWidget):
         device_row = QHBoxLayout()
         self.device_combo = QComboBox()
         self.device_combo.setToolTip(tr("Input device (measurement microphone / coupler)"))
+        # Long device names (e.g. Bluetooth headsets) must not widen the window past the screen.
+        self.device_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.device_combo.setMinimumContentsLength(18)
         self.refresh_button = QPushButton()
         self.refresh_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_BrowserReload))
         self.refresh_button.setToolTip(tr("Refresh device list"))
@@ -114,7 +117,9 @@ class LivePanel(QWidget):
             return
 
         for idx, name in devices:
+            name = " ".join(name.split())  # some drivers put line breaks in the name
             self.device_combo.addItem(name, idx)
+            self.device_combo.setItemData(self.device_combo.count() - 1, name, Qt.ItemDataRole.ToolTipRole)
 
         if not devices:
             banner(self.signal_banner, "error", tr("No input device found. Connect a microphone and press ↻."))

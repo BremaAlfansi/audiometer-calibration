@@ -22,8 +22,6 @@ from ui.i18n import tr, LANGUAGES, get_language, set_language
 from ui.style import app_stylesheet
 from ui.widgets.live_panel import LivePanel
 from ui.device_info_page import DeviceInfoPage
-from ui.standard_page import StandardPage
-from core.standards import standard_problems
 from ui.calibration_page import CalibrationPage
 from ui.measurement_page import MeasurementPage
 from ui.report_page import ReportPage
@@ -51,6 +49,33 @@ class MainWindow(QMainWindow):
         self.live_panel = None
 
         self.build()
+        # After the window is up: list what migrating older data changed (shown once).
+        QTimer.singleShot(0, self.show_migration_notice)
+
+    def show_migration_notice(self):
+        changes = self.engine.pop_migration_notice()
+        if not changes:
+            return
+
+        def value(item, number):
+            if number is None:
+                return tr("blank (not required)")
+            return f"{number:.1f} dB" if item == "retspl" else f"{number:.0f} dB HL"
+
+        lines = []
+        for change in changes:
+            name = "RETSPL" if change["item"] == "retspl" else tr("Max output")
+            if change.get("kept"):
+                lines.append(tr("{name} {freq} Hz: {old} kept (marked as manual entry)").format(
+                    name=name, freq=change["frequency"], old=value(change["item"], change["old"])))
+            else:
+                lines.append(f"{name} {change['frequency']} Hz: {value(change['item'], change['old'])} → "
+                             f"{value(change['item'], change['new'])}")
+        QMessageBox.information(
+            self, tr("Settings updated"),
+            tr("Values stored by an earlier version were updated to the corrected presets:") + "\n\n• "
+            + "\n• ".join(lines)
+        )
 
     def build(self, tab_index=0):
         """(Re)create every widget, e.g. after the language changes."""
@@ -109,15 +134,13 @@ class MainWindow(QMainWindow):
         right.addLayout(top_row)
 
         self.tabs = QTabWidget()
-        self.device_page = DeviceInfoPage(self.engine.database)
-        self.standard_page = StandardPage(self.engine)
+        self.device_page = DeviceInfoPage(self.engine)
         self.calibration_page = CalibrationPage(self.engine, self.live_panel)
         self.measurement_page = MeasurementPage(self.engine, self.live_panel)
         self.report_page = ReportPage(self.engine)
 
-        self.pages = [self.device_page, self.standard_page, self.calibration_page,
-                      self.measurement_page, self.report_page]
-        titles = [tr("Device Info"), tr("Standard"), tr("Calibration"), tr("Measurement"), tr("Report")]
+        self.pages = [self.device_page, self.calibration_page, self.measurement_page, self.report_page]
+        titles = [tr("Device Info"), tr("Calibration"), tr("Measurement"), tr("Report")]
         for number, (page, title) in enumerate(zip(self.pages, titles), start=1):
             self.tabs.addTab(scrollable(page), f"{number}  {title}")
         right.addWidget(self.tabs, 1)
@@ -128,11 +151,11 @@ class MainWindow(QMainWindow):
     def connect_signals(self):
         self.device_page.info_saved.connect(self.on_data_changed)
 
-        # Limits / RETSPL change how saved results are judged.
-        self.standard_page.settings_changed.connect(self.measurement_page.refresh_table)
-        self.standard_page.settings_changed.connect(self.measurement_page.fill_levels)  # max output caps the plan
-        self.standard_page.settings_changed.connect(self.measurement_page.update_preview)
-        self.standard_page.settings_changed.connect(self.on_data_changed)
+        # The audiometer type sets the test plan (frequencies, maximum hearing level).
+        self.device_page.type_changed.connect(self.measurement_page.refresh_table)
+        self.device_page.type_changed.connect(self.measurement_page.fill_levels)
+        self.device_page.type_changed.connect(self.measurement_page.update_preview)
+        self.device_page.type_changed.connect(self.on_data_changed)
 
         self.calibration_page.calibration_changed.connect(self.measurement_page.update_correction_info)
         self.calibration_page.calibration_changed.connect(self.live_panel.refresh_corrections)
@@ -209,6 +232,7 @@ class MainWindow(QMainWindow):
         self.build(self.tabs.currentIndex())
         QMessageBox.information(self, tr("Session loaded"),
                                 tr("Session saved at {time} is loaded.").format(time=saved_at or "—"))
+        self.show_migration_notice()  # an older session file may have been migrated
 
     def show_page(self, page):
         self.tabs.setCurrentIndex(self.pages.index(page))
@@ -240,7 +264,6 @@ class MainWindow(QMainWindow):
     def update_progress(self):
         info = self.engine.database.get_device_info()
         info_missing = missing_device_fields(info)
-        standard_missing = standard_problems(info, self.engine.get_criteria())
         summary = self.engine.summary()
 
         def mark(done):
@@ -248,7 +271,6 @@ class MainWindow(QMainWindow):
 
         self.progress_label.setText(
             f"{mark(not info_missing)} {tr('Device Info')}   ›   "
-            f"{mark(not standard_missing)} {tr('Standard')}   ›   "
             f"{mark(self.engine.is_calibrated())} {tr('Calibration')}   ›   "
             f"{mark(summary['missing'] == 0)} {tr('Measurement')} {summary['measured']}/{summary['planned']}"
         )

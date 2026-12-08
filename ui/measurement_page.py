@@ -197,9 +197,10 @@ class MeasurementPage(QWidget):
 
         self.level_combo.blockSignals(True)
         self.level_combo.clear()
+        test_names = {"output": tr("Output level"), "linearity": tr("Linearity"),
+                      "max_output": tr("Max hearing level"), "thd": "THD"}
         for level, kinds in sorted(tests.items()):
-            names = " + ".join(tr("Output level") if k == "output" else tr("Linearity") for k in sorted(kinds,
-                                                                                                    reverse=True))
+            names = " + ".join(test_names[k] for k in ("output", "linearity", "max_output", "thd") if k in kinds)
             self.level_combo.addItem(f"{level:.0f} dB HL  ·  {names}", level)
         index = self.level_combo.findData(previous)
         if index < 0:
@@ -219,9 +220,16 @@ class MeasurementPage(QWidget):
         frequency, level_db = self.selected_point()
         correction = self.engine.get_correction(frequency)
 
+        target = None if level_db is None else self.engine.exceeds_meter(frequency, level_db)
         if correction is None:
             banner(self.point_banner, "error",
                    tr("Not calibrated yet. Calibrate at 1 kHz with the calibrator."))
+        elif target is not None:
+            # Warn before the tone is presented: it may overload the microphone or meter.
+            banner(self.point_banner, "error", tr(
+                "Target {target:.1f} dB SPL is above the measuring chain maximum of {limit:.1f} dB SPL. "
+                "The reading may clip or the microphone may be overloaded."
+            ).format(target=target, limit=self.engine.meter_max_spl()))
         else:
             if self.engine.has_result(frequency, level_db):
                 banner(self.point_banner, "warn",
@@ -281,6 +289,18 @@ class MeasurementPage(QWidget):
             QMessageBox.warning(self, tr("No signal"),
                                 tr("No tone detected. Check the audiometer output and the microphone."))
             return
+
+        target = self.engine.exceeds_meter(frequency, level_db)
+        if target is not None:
+            answer = QMessageBox.question(
+                self, tr("Above measuring chain maximum"),
+                tr("Target {target:.1f} dB SPL is above the measuring chain maximum of {limit:.1f} dB SPL. "
+                   "The reading may clip or the microphone may be overloaded.").format(
+                    target=target, limit=self.engine.meter_max_spl())
+                + "\n\n" + tr("Save this result anyway?")
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
 
         if self.preview["frequency_status"] == "FAIL":
             answer = QMessageBox.question(
