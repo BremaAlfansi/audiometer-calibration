@@ -498,5 +498,42 @@ class ConformityWithoutUncertaintyTest(unittest.TestCase):
         self.assertEqual(conformity_statement(done, self.criteria(u=1.5, umax=1.0))[0], "NOT DEMONSTRATED")
 
 
+class NewSessionTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.engine = CalibrationEngine(CalibrationDatabase(os.path.join(self.tmp.name, "t.db")))
+
+    def test_clears_the_audiometer_and_keeps_the_equipment(self):
+        e = self.engine
+        db = e.database
+        db.save_device_info({"brand": "Interacoustics", "model": "AD629", "serial_number": "123",
+                             "technician": "Tech", "notes": "x", "earphone_side": "Right",
+                             "calibrator_model": "B&K 4231", "meter_model": "B&K 2250"})
+        e.apply_audiometer_type("Type 4")
+        e.edit_retspl(1000, 8.0)
+        e.set_response_correction(2000, 1.5)
+        e.set_criterion("level_low", "u", 0.4)
+        db.upsert_calibration_point({"frequency": 1000, "measured_db": 93.0, "reference_db": 94.0,
+                                     "gain_correction_db": 1.0, "corrected_db": 94.0, "status": "PASS",
+                                     "timestamp": "t"})
+
+        e.new_session()
+
+        info = db.get_device_info()
+        for field in ("brand", "model", "serial_number", "notes", "earphone_side"):
+            self.assertEqual(info[field], "", field)
+        self.assertEqual(info["technician"], "Tech")
+        self.assertEqual(info["calibrator_model"], "B&K 4231")
+        self.assertEqual(info["meter_model"], "B&K 2250")
+        self.assertEqual(e.get_audiometer_type(), DEFAULT_AUDIOMETER_TYPE)
+        self.assertEqual(e.get_retspl()[1000], ISO_389_1_TDH39[1000])
+        self.assertEqual(e.get_manual("retspl"), set())
+        self.assertFalse(e.is_calibrated())
+        self.assertEqual(e.get_results(), [])
+        self.assertEqual(e.get_response_corrections()[2000], 1.5)   # belongs to the microphone
+        self.assertEqual(e.get_criteria()["level_low"]["u"], 0.4)   # laboratory uncertainty
+
+
 if __name__ == "__main__":
     unittest.main()

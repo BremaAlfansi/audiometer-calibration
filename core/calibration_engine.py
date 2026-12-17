@@ -537,3 +537,20 @@ class CalibrationEngine:
         """Start over. Microphone response corrections are kept: they belong to the microphone."""
         self.database.clear_calibration_points()
         self.database.clear_verification_results()
+
+    # Carried over to a new session: who measures and with which reference equipment.
+    SESSION_CARRY_OVER = {
+        "technician", "calibrator_model", "calibrator_serial", "calibrator_class",
+        "calibrator_certificate", "calibrator_valid_until", "meter_model", "meter_serial",
+        "meter_max_spl", "location",
+    }
+
+    def new_session(self):
+        """Start on another audiometer: its details, type, earphone, the 1 kHz calibration and
+        all results are cleared. The technician, reference equipment, microphone response
+        corrections and laboratory uncertainty stay."""
+        self.clear_all()
+        self.database.save_device_info({field: "" for field in self.database.DEVICE_FIELDS
+                                        if field not in self.SESSION_CARRY_OVER})
+        self.apply_transducer_preset(DEFAULT_TRANSDUCER)
+        self.apply_audiometer_type(DEFAULT_AUDIOMETER_TYPE)

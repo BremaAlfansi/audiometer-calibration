@@ -246,6 +246,22 @@ ID = {
         "Ekspor laporan atau simpan sesi dulu jika masih diperlukan.\n\nLanjutkan?",
 
     # Session files
+    "New Session": "Sesi Baru",
+    "Start on another audiometer: clears the device information, calibration and results":
+        "Mulai untuk audiometer lain: menghapus info alat, kalibrasi dan hasil",
+    "Start a new session for another audiometer?\n\n"
+    "Cleared: device information, audiometer type, the 1 kHz calibration and all results.\n"
+    "Kept: technician, microphone response corrections.\n\n"
+    "Save the current session first?":
+        "Mulai sesi baru untuk audiometer lain?\n\n"
+        "Dihapus: info alat, tipe audiometer, kalibrasi 1 kHz dan semua hasil.\n"
+        "Tetap: pelaksana kalibrasi, koreksi respons mikrofon.\n\n"
+        "Simpan sesi saat ini dulu?",
+    "Save first": "Simpan dulu",
+    "Don't save": "Jangan simpan",
+    "Cancel": "Batal",
+    "New session started. Fill in the device information, then calibrate.":
+        "Sesi baru dimulai. Isi info alat, lalu lakukan kalibrasi.",
     "Load Session": "Muat Sesi",
     "Save Session": "Simpan Sesi",
     "AudiCalPro session": "Sesi AudiCalPro",

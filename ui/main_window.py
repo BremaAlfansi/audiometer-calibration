@@ -116,6 +116,10 @@ class MainWindow(QMainWindow):
             self.language_combo.addItem(name, code)
         self.language_combo.setCurrentIndex(list(LANGUAGES).index(get_language()))
         self.language_combo.currentIndexChanged.connect(self.on_language_changed)
+        new_button = QPushButton(tr("New Session"))
+        new_button.setToolTip(tr("Start on another audiometer: clears the device information, "
+                                 "calibration and results"))
+        new_button.clicked.connect(self.new_session)
         load_button = QPushButton(tr("Load Session"))
         load_button.setToolTip(tr("Continue a session saved earlier (*{ext})").format(ext=SESSION_EXTENSION))
         load_button.clicked.connect(self.load_session_file)
@@ -126,6 +130,7 @@ class MainWindow(QMainWindow):
 
         top_row.addWidget(self.progress_label)
         top_row.addStretch(1)
+        top_row.addWidget(new_button)
         top_row.addWidget(load_button)
         top_row.addWidget(save_button)
         top_row.addSpacing(12)
@@ -193,22 +198,52 @@ class MainWindow(QMainWindow):
     def session_filter(self):
         return f"{tr('AudiCalPro session')} (*{SESSION_EXTENSION})"
 
+    def has_work(self):
+        info = self.engine.database.get_device_info()
+        return bool(self.engine.get_results() or self.engine.is_calibrated()
+                    or info["brand"] or info["model"] or info["serial_number"])
+
+    def new_session(self):
+        if self.has_work():
+            box = QMessageBox(QMessageBox.Icon.Question, tr("New Session"), tr(
+                "Start a new session for another audiometer?\n\n"
+                "Cleared: device information, audiometer type, the 1 kHz calibration and all results.\n"
+                "Kept: technician, microphone response corrections.\n\n"
+                "Save the current session first?"), parent=self)
+            save = box.addButton(tr("Save first"), QMessageBox.ButtonRole.AcceptRole)
+            discard = box.addButton(tr("Don't save"), QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(tr("Cancel"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(save)
+            box.exec()
+            if box.clickedButton() is save:
+                if not self.save_session():
+                    return  # save cancelled or failed: keep the current work
+            elif box.clickedButton() is not discard:
+                return
+
+        self.engine.new_session()
+        self.build(0)
+        QMessageBox.information(self, tr("New Session"),
+                                tr("New session started. Fill in the device information, then calibrate."))
+
     def save_session(self):
+        """Save to a file the user picks; True when saved."""
         path, _ = QFileDialog.getSaveFileName(
             self, tr("Save Session"),
             report_file_name(self.engine, SESSION_EXTENSION, kind="Session"),
             self.session_filter()
         )
         if not path:
-            return
+            return False
 
         try:
             save_session(path, self.engine)
         except OSError as e:
             QMessageBox.warning(self, tr("Save failed"), tr("Could not write the file:") + f"\n{e}")
-            return
+            return False
 
         QMessageBox.information(self, tr("Session saved"), tr("Saved to:") + f"\n{path}")
+        return True
 
     def load_session_file(self):
         answer = QMessageBox.question(
